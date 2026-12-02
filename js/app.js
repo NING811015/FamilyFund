@@ -893,7 +893,7 @@
 
       '<div class="btn-grid-2">' +
       '<button type="button" class="btn btn-outline" id="btn-ai-parse" ' + (canAi ? '' : 'disabled') + '>AI 辨識圖片</button>' +
-      '<button type="button" class="btn btn-primary" id="btn-direct-claim" ' + (canDirect ? '' : 'disabled') + '>直接請款</button>' +
+      '<button type="button" class="btn btn-primary" id="btn-direct-claim" ' + (canDirect ? '' : 'disabled') + '>確認請款</button>' +
       '</div>' +
       '</div>';
 
@@ -2099,6 +2099,7 @@
 
       store.previewMode = Boolean(session.previewMode);
       if (store.previewMode) {
+        previewBannerEl.textContent = '本機畫面預覽模式（假資料，未連線試算表）';
         previewBannerEl.classList.remove('hidden');
       }
 

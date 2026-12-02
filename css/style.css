@@ -54,7 +54,7 @@ body {
 }
 
 .app-container.has-fab {
-  padding-bottom: 90px;
+  padding-bottom: 24px;
 }
 
 .app-container.has-bottom-nav {
@@ -130,11 +130,11 @@ body {
   box-shadow: 0 10px 25px rgba(15, 23, 42, 0.2);
 }
 
-/* 右下角返回箭頭（純文字，無框） */
+/* 右上角返回箭頭（純文字，無框） */
 .fab-back {
   position: fixed;
+  top: 10px;
   right: 12px;
-  bottom: 12px;
   z-index: 50;
   min-width: 44px;
   min-height: 44px;
@@ -150,13 +150,10 @@ body {
   text-shadow: 0 0 5px #ffffff, 0 0 5px #ffffff, 0 0 8px #ffffff;
 }
 
-.fab-back.above-tabs {
-  bottom: 62px;
-}
-
 /* 標題與文字 */
 .page-title {
   margin: 0;
+  padding-right: 48px;
   font-size: 1.55rem;
   font-weight: 900;
   color: var(--text);
@@ -494,6 +491,12 @@ body {
 .form-stack.big .btn-primary {
   min-height: 60px;
   font-size: 1.35rem;
+}
+
+.form-stack.big .btn-grid-2 .btn {
+  min-height: 40px;
+  padding: 6px 10px;
+  font-size: 1.05rem;
 }
 
 .btn-success {
