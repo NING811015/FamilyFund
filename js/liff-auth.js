@@ -5,9 +5,29 @@ window.LiffAuth = (function () {
   let state = {
     previewMode: false,
     idToken: '',
+    userId: '',
     groupId: '',
     isInClient: false,
   };
+
+  function extractSubFromToken(idToken) {
+    try {
+      if (window.liff && window.liff.getDecodedIDToken) {
+        const decoded = window.liff.getDecodedIDToken();
+        if (decoded && decoded.sub) return String(decoded.sub);
+      }
+    } catch (e) {}
+    try {
+      const parts = String(idToken || '').split('.');
+      if (parts.length < 2) return '';
+      let b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4 !== 0) b64 += '=';
+      const parsed = JSON.parse(atob(b64));
+      return parsed && parsed.sub ? String(parsed.sub) : '';
+    } catch (e) {
+      return '';
+    }
+  }
 
   /**
    * 僅限本機或區網私網 IP 且網址帶有 ?preview=1 時才允許預覽假資料模式。
@@ -33,8 +53,9 @@ window.LiffAuth = (function () {
     if (isLocalPreviewMode()) {
       state.previewMode = true;
       state.isInClient = true;
+      state.userId = 'PREVIEW_USER';
       state.groupId = 'PREVIEW_GROUP';
-      return { blocked: false, previewMode: true };
+      return { blocked: false, previewMode: true, userId: state.userId };
     }
 
     const cfg = window.APP_CONFIG || {};
@@ -59,6 +80,7 @@ window.LiffAuth = (function () {
     }
 
     state.idToken = window.liff.getIDToken() || '';
+    state.userId = extractSubFromToken(state.idToken);
     const ctx = window.liff.getContext ? window.liff.getContext() : null;
     state.groupId = (ctx && ctx.groupId) ? String(ctx.groupId) : '';
 
@@ -66,6 +88,7 @@ window.LiffAuth = (function () {
       blocked: false,
       previewMode: false,
       idToken: state.idToken,
+      userId: state.userId,
       groupId: state.groupId,
     };
   }

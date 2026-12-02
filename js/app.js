@@ -1173,7 +1173,10 @@
           requester: p.requester,
           items: payloadItems,
         });
-        if (res.summary) store.summary = res.summary;
+        if (res.summary) {
+  store.summary = res.summary;
+  syncDashCacheSummary();
+}
         invalidateFundCache(p.fund_type);
         prefetchAllFunds();
         let notifyNote = '';
@@ -1443,7 +1446,10 @@
         try {
           setLoading(true, '正在儲存調整...');
           const res = await apiCall('updateExpenseAdmin', payload);
-          if (res.summary) store.summary = res.summary;
+          if (res.summary) {
+  store.summary = res.summary;
+  syncDashCacheSummary();
+}
           await loadAdminFundData(ad.fund_type, true);
           store.flash = { type: 'success', message: '已儲存明細調整' };
         } catch (err) {
@@ -1464,7 +1470,10 @@
             try {
               setLoading(true, '正在作廢...');
               const res = await apiCall('updateExpenseAdmin', { exp_id: item.exp_id, void_single: true });
-              if (res.summary) store.summary = res.summary;
+              if (res.summary) {
+  store.summary = res.summary;
+  syncDashCacheSummary();
+}
               await loadAdminFundData(ad.fund_type, true);
               store.flash = { type: 'success', message: '已作廢該筆明細' };
             } catch (err) {
@@ -1486,7 +1495,10 @@
             try {
               setLoading(true, '正在轉移...');
               const res = await apiCall('updateExpenseAdmin', { exp_id: item.exp_id, new_fund_type: otherFund });
-              if (res.summary) store.summary = res.summary;
+              if (res.summary) {
+  store.summary = res.summary;
+  syncDashCacheSummary();
+}
               invalidateFundCache(otherFund);
               await loadAdminFundData(ad.fund_type, true);
               prefetchAllFunds();
@@ -1776,8 +1788,10 @@
       ad._activeRulesByGroup = activeByGroup;
     }
 
+    const currentGid = window.LiffAuth.getGroupId() || '';
+    const cfgGid = (window.APP_CONFIG && window.APP_CONFIG.FAMILY_GROUP_ID) || '';
     const gidNeeded = !store.previewMode &&
-      (!window.APP_CONFIG.FAMILY_GROUP_ID || window.APP_CONFIG.FAMILY_GROUP_ID.indexOf('請填入') !== -1);
+      (!cfgGid || cfgGid.indexOf('請填入') !== -1 || (currentGid && currentGid !== cfgGid));
     const gidHelperHtml = gidNeeded
       ? '<div class="sub-text" style="text-align:center;"><button type="button" class="link-btn" id="btn-copy-admin-gid">複製目前群組 ID</button></div>'
       : '';
@@ -1917,7 +1931,10 @@
                     exp_ids: byPayee[payee],
                     sync_transfer_income: ad.syncTransferIncome,
                   });
-                  if (res.summary) store.summary = res.summary;
+                  if (res.summary) {
+  store.summary = res.summary;
+  syncDashCacheSummary();
+}
                   if (res.notify_text) notifyLines.push(res.notify_text);
                   if (res.synced_income && res.synced_income.fund_type) {
                     invalidateFundCache(res.synced_income.fund_type);
@@ -1990,7 +2007,10 @@
             request_id: makeRequestId('INC'),
             items: items,
           });
-          if (res.summary) store.summary = res.summary;
+          if (res.summary) {
+  store.summary = res.summary;
+  syncDashCacheSummary();
+}
           await loadAdminFundData(ad.fund_type, true);
           try {
             await window.LiffAuth.sendGroupMessage(res.notify_text);
@@ -2048,7 +2068,57 @@
     else if (store.view === 'admin') renderAdmin();
   }
 
-  // ==================== 應用初始化 ====================
+  // ==================== 首頁本機快取與應用初始化 ====================
+  const DASH_CACHE_PREFIX = 'ff_dash_v1_';
+  const DASH_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+  function readDashCache(userId) {
+    if (store.previewMode || !userId) return null;
+    try {
+      const raw = localStorage.getItem(DASH_CACHE_PREFIX + userId);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.savedAt || Date.now() - parsed.savedAt >= DASH_CACHE_MAX_AGE_MS) {
+        return null;
+      }
+      if (!parsed.user || !parsed.user.member || !parsed.summary || !parsed.categories_by_fund) {
+        return null;
+      }
+      return parsed;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function writeDashCache(userId, dash) {
+    if (store.previewMode || !userId || !dash || !dash.user) return;
+    try {
+      localStorage.setItem(DASH_CACHE_PREFIX + userId, JSON.stringify({
+        savedAt: Date.now(),
+        user: dash.user,
+        summary: dash.summary || {},
+        categories_by_fund: dash.categories_by_fund || {},
+      }));
+    } catch (e) {}
+  }
+
+  function clearDashCache(userId) {
+    if (!userId) return;
+    try {
+      localStorage.removeItem(DASH_CACHE_PREFIX + userId);
+    } catch (e) {}
+  }
+
+  function syncDashCacheSummary() {
+    if (!store.previewMode && store.user && store.user.userId) {
+      writeDashCache(store.user.userId, {
+        user: store.user,
+        summary: store.summary,
+        categories_by_fund: store.categoriesByFund,
+      });
+    }
+  }
+
   async function bootstrap() {
     try {
       setLoading(true, '正在驗證 LINE 身分...');
@@ -2067,12 +2137,47 @@
         previewBannerEl.classList.remove('hidden');
       }
 
+      const cachedDash = (!store.previewMode && session.userId) ? readDashCache(session.userId) : null;
+      if (cachedDash) {
+        store.user = cachedDash.user;
+        store.summary = cachedDash.summary || {};
+        store.categoriesByFund = cachedDash.categories_by_fund || {};
+        store.claimForm.requester = cachedDash.user.member || '爸';
+        setLoading(false);
+        appRoot.classList.remove('hidden');
+        render();
+
+        apiCall('getDashboard', {}).then(function (dash) {
+          store.user = dash.user;
+          store.summary = dash.summary || {};
+          store.categoriesByFund = dash.categories_by_fund || {};
+          writeDashCache(session.userId, dash);
+          if (store.view === 'home') {
+            render();
+          }
+          prefetchAllFunds();
+        }).catch(async function (err) {
+          if (err && err.code === 'FORBIDDEN') {
+            clearDashCache(session.userId);
+            try {
+              const who = await apiCall('whoami', {});
+              renderUnboundView(who);
+            } catch (whoErr) {}
+          }
+        });
+        return;
+      }
+
+      setLoading(true, '正在載入帳務資料...');
       try {
         const dash = await apiCall('getDashboard', {});
         store.user = dash.user;
         store.summary = dash.summary || {};
         store.categoriesByFund = dash.categories_by_fund || {};
         store.claimForm.requester = dash.user.member || '爸';
+        if (!store.previewMode && session.userId) {
+          writeDashCache(session.userId, dash);
+        }
         appRoot.classList.remove('hidden');
         render();
         prefetchAllFunds();

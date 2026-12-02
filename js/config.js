@@ -4,7 +4,7 @@
 window.APP_CONFIG = {
   LIFF_ID: '2010297900-NEr6CO5H',
   GAS_WEB_APP_URL: 'https://script.google.com/macros/s/AKfycbxsDyS9Rz4QXVgCOx8PdVZVMR7fDZFRNNYIfGUymLPbjnDWui6bOB7nzRAn1yoFpNU/exec',
-  FAMILY_GROUP_ID: 'c1172323-635d-4d40-a49f-3c7f6300a9b0',
+  FAMILY_GROUP_ID: 'f8d96e1b-8800-4078-8385-13ab952a0d7c',
   MEMBERS: ['爸', '媽', '寗', '筑'],
   FUNDS: ['公基金', '鳥公款'],
   MONTHLY_QUOTA_PRESETS: {
