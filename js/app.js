@@ -1,0 +1,2010 @@
+/**
+ * 家庭共同基金 - 主應用邏輯（精簡雙欄首頁、獨立請款頁、公式總覽、管理頁面與自製彈窗）
+ */
+(function () {
+  const appRoot = document.getElementById('app-root');
+  const blockerEl = document.getElementById('external-blocker');
+  const unboundEl = document.getElementById('unbound-view');
+  const loadingEl = document.getElementById('loading-overlay');
+  const loadingTextEl = document.getElementById('loading-text');
+  const previewBannerEl = document.getElementById('preview-banner');
+  const modalRoot = document.getElementById('modal-root');
+
+  function getTodayTaiwan() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + day;
+  }
+
+  function getPrevIsoDate(isoDate) {
+    const parts = String(isoDate).split('-');
+    const d = new Date(Date.UTC(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10) - 1));
+    return (
+      d.getUTCFullYear() + '-' +
+      String(d.getUTCMonth() + 1).padStart(2, '0') + '-' +
+      String(d.getUTCDate()).padStart(2, '0')
+    );
+  }
+
+  function formatMoney(num) {
+    const n = Number(num) || 0;
+    return '$' + n.toLocaleString('zh-TW');
+  }
+
+  function escapeHtml(str) {
+    return String(str === null || str === undefined ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function makeRequestId(prefix) {
+    return (prefix || 'REQ') + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+  }
+
+  function setLoading(show, text) {
+    loadingTextEl.textContent = text || '處理中，請稍候...';
+    loadingEl.classList.toggle('hidden', !show);
+  }
+
+  // ==================== 自製 Modal 彈窗系統 ====================
+  function closeModal() {
+    modalRoot.classList.add('hidden');
+    modalRoot.innerHTML = '';
+  }
+
+  function openCustomModal(innerHtml, onMount) {
+    modalRoot.innerHTML = '<div class="modal-dialog">' + innerHtml + '</div>';
+    modalRoot.classList.remove('hidden');
+    modalRoot.onclick = function (e) {
+      if (e.target === modalRoot) {
+        closeModal();
+      }
+    };
+    if (onMount) {
+      onMount(modalRoot.querySelector('.modal-dialog'));
+    }
+  }
+
+  function openConfirmModal(opts) {
+    const confirmCls = opts.danger ? 'btn-danger' : 'btn-primary';
+    const html =
+      '<h3 class="modal-title">' + escapeHtml(opts.title || '請確認') + '</h3>' +
+      '<p class="sub-text" style="color:var(--text);font-size:0.98rem;">' + escapeHtml(opts.message || '') + '</p>' +
+      '<div class="btn-grid-2">' +
+      '<button type="button" class="btn btn-outline" id="mdl-cancel">' + escapeHtml(opts.cancelText || '取消') + '</button>' +
+      '<button type="button" class="btn ' + confirmCls + '" id="mdl-confirm">' + escapeHtml(opts.confirmText || '確認') + '</button>' +
+      '</div>';
+
+    openCustomModal(html, function (dlg) {
+      dlg.querySelector('#mdl-cancel').onclick = closeModal;
+      dlg.querySelector('#mdl-confirm').onclick = async function () {
+        closeModal();
+        if (opts.onConfirm) {
+          await opts.onConfirm();
+        }
+      };
+    });
+  }
+
+  function openReceiptsModal(urls) {
+    if (!urls || !urls.length) return;
+    if (urls.length === 1) {
+      window.open(urls[0], '_blank', 'noopener');
+      return;
+    }
+    const linksHtml = urls.map(function (u, idx) {
+      return '<a class="receipt-link" href="' + escapeHtml(u) + '" target="_blank" rel="noopener">開啟單據圖片 ' + (idx + 1) + '</a>';
+    }).join('');
+    openCustomModal(
+      '<h3 class="modal-title">單據圖片（' + urls.length + ' 張）</h3>' +
+      linksHtml +
+      '<button type="button" class="btn btn-outline" id="mdl-close-rec">關閉</button>',
+      function (dlg) {
+        dlg.querySelector('#mdl-close-rec').onclick = closeModal;
+      }
+    );
+  }
+
+  // ==================== 全域狀態 ====================
+  const store = {
+    previewMode: false,
+    view: 'home', // home | claim | preview | fundDetail | admin
+    user: { member: '寗', isManager: true, userId: 'PREVIEW_USER' },
+    summary: {},
+    categoriesByFund: {},
+    flash: null,
+    claimForm: {
+      fund_type: '公基金',
+      requester: '寗',
+      expense_date: getTodayTaiwan(),
+      text: '',
+      images: [],
+      arithmeticError: '',
+      isSubmitting: false,
+    },
+    previewData: {
+      fund_type: '公基金',
+      requester: '寗',
+      engine: '',
+      degraded: false,
+      warning: '',
+      items: [],
+      isSubmitting: false,
+    },
+    fundDetail: {
+      fund_type: '公基金',
+      filter: 'all', // all | expense | income
+      data: null,
+    },
+    admin: {
+      initializedFund: false,
+      tab: 'pending', // pending | income | rules
+      fund_type: '公基金',
+      paid_date: getTodayTaiwan(),
+      selectedExpIds: {},
+      syncTransferIncome: true,
+      detailCache: {},
+      incomeDate: getTodayTaiwan(),
+      billingMonth: getTodayTaiwan().slice(0, 7),
+      incomeRows: [], // { payer, checked, amount }
+      incomeNote: '',
+      isSubmitting: false,
+    },
+  };
+
+  // ==================== 本機預覽假資料引擎 ====================
+  const mockDb = {
+    summary: {
+      '公基金': {
+        fund_type: '公基金',
+        current_balance: 61927,
+        total_income: 324000,
+        total_paid_expense: 262073,
+        pending_count: 3,
+        pending_amount: 1920,
+      },
+      '鳥公款': {
+        fund_type: '鳥公款',
+        current_balance: 46853,
+        total_income: 180810,
+        total_paid_expense: 133957,
+        pending_count: 1,
+        pending_amount: 1500,
+      },
+    },
+    categories_by_fund: {
+      '公基金': [
+        '日常雜支', '家電用品', '清潔用品', '洗衣用品', '廚房用品',
+        '清淨機耗材', '掃拖機器人耗材', '管理費', '電費', '水費',
+        '瓦斯費', '電話費', '房屋稅', '燃料稅', '人情送禮',
+      ],
+      '鳥公款': [
+        '居家清潔', '鳥食物', '鳥玩具', '鳥醫療', '鳥住宿',
+        '人情送禮', '節日餐', '宗教迷信', '公款互轉',
+      ],
+    },
+    pending: [
+      {
+        exp_id: 'EXP-20261128-001',
+        fund_type: '公基金',
+        expense_date: '2026-11-28',
+        requester: '爸',
+        item_name: '電話費',
+        category: '電話費',
+        amount: 70,
+        original_amount: null,
+        billing_cycle: '2026/10/16-2026/11/15',
+        note: '座機帳單',
+        receipt_urls: ['https://drive.google.com/'],
+        status: '待核銷',
+        payout_id: '',
+        paid_date: '',
+      },
+      {
+        exp_id: 'EXP-20261201-001',
+        fund_type: '公基金',
+        expense_date: '2026-12-01',
+        requester: '爸',
+        item_name: '電費',
+        category: '電費',
+        amount: 1200,
+        original_amount: null,
+        billing_cycle: '2026/10/12-2026/12/10',
+        note: '台電帳單',
+        receipt_urls: ['https://drive.google.com/', 'https://drive.google.com/'],
+        status: '待核銷',
+        payout_id: '',
+        paid_date: '',
+      },
+      {
+        exp_id: 'EXP-20261202-001',
+        fund_type: '公基金',
+        expense_date: '2026-12-02',
+        requester: '媽',
+        item_name: '過碳酸鈉',
+        category: '清潔用品',
+        amount: 650,
+        original_amount: null,
+        billing_cycle: '',
+        note: '',
+        receipt_urls: [],
+        status: '待核銷',
+        payout_id: '',
+        paid_date: '',
+      },
+      {
+        exp_id: 'EXP-20261201-002',
+        fund_type: '鳥公款',
+        expense_date: '2026-12-01',
+        requester: '媽',
+        item_name: '清潔費',
+        category: '居家清潔',
+        amount: 1500,
+        original_amount: null,
+        billing_cycle: '2026/12',
+        note: '375元*4小時',
+        receipt_urls: [],
+        status: '待核銷',
+        payout_id: '',
+        paid_date: '',
+      },
+    ],
+    paid: [
+      {
+        exp_id: 'EXP-20261126-002',
+        fund_type: '公基金',
+        expense_date: '2026-11-26',
+        requester: '媽',
+        item_name: '通水管',
+        category: '日常雜支',
+        amount: 2000,
+        original_amount: null,
+        billing_cycle: '',
+        note: '廚房排水管',
+        receipt_urls: ['https://drive.google.com/'],
+        status: '已撥款',
+        payout_id: 'LEGACY-NOTION',
+        paid_date: '2026-11-26',
+      },
+      {
+        exp_id: 'EXP-20261121-001',
+        fund_type: '鳥公款',
+        expense_date: '2026-11-21',
+        requester: '筑',
+        item_name: '鳥澡盆',
+        category: '鳥玩具',
+        amount: 90,
+        original_amount: null,
+        billing_cycle: '',
+        note: '旋轉花市20.5吋',
+        receipt_urls: [],
+        status: '已撥款',
+        payout_id: 'LEGACY-NOTION',
+        paid_date: '2026-11-21',
+      },
+    ],
+    incomes: [
+      {
+        inc_id: 'INC-20261101-001',
+        fund_type: '公基金',
+        income_date: '2026-11-01',
+        billing_month: '2026-11',
+        payer: '爸',
+        income_type: '每月固定',
+        amount: 2500,
+        status: '有效',
+        note: '',
+      },
+      {
+        inc_id: 'INC-20261115-001',
+        fund_type: '鳥公款',
+        income_date: '2026-11-15',
+        billing_month: '2026-11',
+        payer: '筑',
+        income_type: '每月固定',
+        amount: 3000,
+        status: '有效',
+        note: '',
+      },
+    ],
+    payouts: [],
+    rules: [
+      {
+        rule_id: 'RUL-001',
+        fund_type: '公基金',
+        rule_category: '月繳金額',
+        target_member: '全員',
+        numeric_value: 3000,
+        rule_content: '爸、媽、寗、筑每人每月繳納 $3,000（月收合計 $12,000）',
+        effective_date: '2024-09-01',
+        end_date: '2026-06-30',
+        status: '已廢止',
+        meeting_ref: '2024.09.03討論',
+      },
+      {
+        rule_id: 'RUL-002',
+        fund_type: '公基金',
+        rule_category: '月繳金額',
+        target_member: '全員',
+        numeric_value: 2500,
+        rule_content: '爸、媽、寗、筑每人每月繳納 $2,500（月收合計 $10,000）',
+        effective_date: '2026-07-01',
+        end_date: '',
+        status: '現行有效',
+        meeting_ref: '2026.07.03討論',
+      },
+      {
+        rule_id: 'RUL-003',
+        fund_type: '公基金',
+        rule_category: '支用範圍',
+        target_member: '全員',
+        numeric_value: null,
+        rule_content: '水費、電費、瓦斯費、管理費、房屋稅、燃料稅及日用消耗品等家用雜支',
+        effective_date: '2024-09-01',
+        end_date: '',
+        status: '現行有效',
+        meeting_ref: '2024.09.03討論',
+      },
+      {
+        rule_id: 'RUL-005',
+        fund_type: '鳥公款',
+        rule_category: '月繳金額',
+        target_member: '全員',
+        numeric_value: 6000,
+        rule_content: '爸 $1,000、媽 $1,000、寗 $1,000、筑 $3,000（月收合計 $6,000）',
+        effective_date: '2024-12-01',
+        end_date: '',
+        status: '現行有效',
+        meeting_ref: '2024.12.10討論',
+      },
+      {
+        rule_id: 'RUL-006',
+        fund_type: '鳥公款',
+        rule_category: '支用範圍',
+        target_member: '全員',
+        numeric_value: null,
+        rule_content: '居家清潔、鳥食醫療玩具、慶生餐、人情請客、宗教行為',
+        effective_date: '2025-08-01',
+        end_date: '',
+        status: '現行有效',
+        meeting_ref: '2025.08.11討論',
+      },
+    ],
+  };
+
+  function recomputeMockSummary() {
+    ['公基金', '鳥公款'].forEach(function (ft) {
+      const pend = mockDb.pending.filter(function (x) { return x.fund_type === ft && x.status === '待核銷'; });
+      mockDb.summary[ft].pending_count = pend.length;
+      mockDb.summary[ft].pending_amount = pend.reduce(function (a, b) { return a + Number(b.amount || 0); }, 0);
+    });
+  }
+
+  async function apiCall(action, payload) {
+    if (!store.previewMode) {
+      return window.LiffAuth.callApi(action, payload);
+    }
+
+    await new Promise(function (r) { setTimeout(r, 120); });
+    recomputeMockSummary();
+
+    if (action === 'getDashboard') {
+      return {
+        ok: true,
+        user: store.user,
+        summary: JSON.parse(JSON.stringify(mockDb.summary)),
+        categories_by_fund: mockDb.categories_by_fund,
+      };
+    }
+
+    if (action === 'getFundDetail') {
+      const ft = payload.fund_type;
+      return {
+        ok: true,
+        user: store.user,
+        fund_type: ft,
+        summary: JSON.parse(JSON.stringify(mockDb.summary[ft])),
+        pending_expenses: mockDb.pending.filter(function (x) { return x.fund_type === ft && x.status === '待核銷'; }),
+        paid_expenses: mockDb.paid.filter(function (x) { return x.fund_type === ft && x.status === '已撥款'; }),
+        incomes: mockDb.incomes.filter(function (x) { return x.fund_type === ft && x.status === '有效'; }),
+        payouts: mockDb.payouts.filter(function (x) { return x.fund_type === ft; }),
+        rules: mockDb.rules.filter(function (x) { return x.fund_type === ft || x.fund_type === '共同'; }),
+        categories: mockDb.categories_by_fund[ft],
+      };
+    }
+
+    if (action === 'parseClaim') {
+      const hasImg = payload.images && payload.images.length > 0;
+      const items = parseLocalTextPreview(payload.text, payload.fund_type, payload.expense_date);
+      if (!hasImg && items && items.length) {
+        return {
+          ok: true,
+          fund_type: payload.fund_type,
+          requester: payload.requester,
+          engine: 'local_zero_token',
+          degraded: false,
+          warning: '',
+          items: items,
+        };
+      }
+      return {
+        ok: true,
+        fund_type: payload.fund_type,
+        requester: payload.requester,
+        engine: 'gemini_flash',
+        degraded: false,
+        warning: '',
+        items: [{
+          item_name: payload.text ? payload.text.slice(0, 12) : '預覽單據品項',
+          category: mockDb.categories_by_fund[payload.fund_type][0],
+          amount: 350,
+          expense_date: payload.expense_date,
+          billing_cycle: '',
+          note: payload.text || '',
+          receipt_urls: hasImg ? ['https://drive.google.com/'] : [],
+        }],
+      };
+    }
+
+    if (action === 'submitClaims') {
+      const created = payload.items.map(function (it, idx) {
+        const rec = {
+          exp_id: 'EXP-PREVIEW-' + Date.now() + '-' + idx,
+          fund_type: it.fund_type,
+          expense_date: it.expense_date,
+          requester: it.requester,
+          item_name: it.item_name,
+          category: it.category,
+          amount: Number(it.amount),
+          original_amount: null,
+          billing_cycle: it.billing_cycle || '',
+          note: it.note || '',
+          receipt_urls: it.receipt_urls || [],
+          status: '待核銷',
+          payout_id: '',
+          paid_date: '',
+        };
+        mockDb.pending.push(rec);
+        return rec;
+      });
+      recomputeMockSummary();
+      return {
+        ok: true,
+        created: created,
+        notify_text: '📝 【預覽】請款登記成功（' + created.length + ' 筆）',
+        summary: JSON.parse(JSON.stringify(mockDb.summary)),
+      };
+    }
+
+    if (action === 'updateExpenseAdmin') {
+      const idx = mockDb.pending.findIndex(function (x) { return x.exp_id === payload.exp_id; });
+      if (idx >= 0) {
+        const cur = mockDb.pending[idx];
+        if (payload.void_single) {
+          cur.status = '已作廢';
+        } else {
+          if (payload.new_fund_type && payload.new_fund_type !== cur.fund_type) {
+            cur.fund_type = payload.new_fund_type;
+            const allowed = mockDb.categories_by_fund[cur.fund_type] || [];
+            if (allowed.indexOf(cur.category) === -1) cur.category = allowed[0];
+          }
+          if (payload.new_category) cur.category = payload.new_category;
+          if (payload.new_amount !== undefined && Number(payload.new_amount) !== cur.amount) {
+            if (cur.original_amount === null) cur.original_amount = cur.amount;
+            cur.amount = Number(payload.new_amount);
+          }
+          if (payload.new_billing_cycle !== undefined) cur.billing_cycle = payload.new_billing_cycle;
+          if (payload.new_note !== undefined) cur.note = payload.new_note;
+        }
+      }
+      recomputeMockSummary();
+      return { ok: true, summary: JSON.parse(JSON.stringify(mockDb.summary)) };
+    }
+
+    if (action === 'batchPayout') {
+      let total = 0;
+      payload.exp_ids.forEach(function (id) {
+        const item = mockDb.pending.find(function (x) { return x.exp_id === id; });
+        if (item) {
+          item.status = '已撥款';
+          item.payout_id = 'PAY-PREVIEW-' + payload.payee;
+          item.paid_date = payload.paid_date;
+          total += item.amount;
+          mockDb.paid.unshift(item);
+        }
+      });
+      mockDb.summary[payload.fund_type].total_paid_expense += total;
+      mockDb.summary[payload.fund_type].current_balance -= total;
+      mockDb.payouts.unshift({
+        payout_id: 'PAY-PREVIEW-' + payload.payee,
+        fund_type: payload.fund_type,
+        paid_date: payload.paid_date,
+        payer_manager: store.user.member,
+        payee: payload.payee,
+        payout_type: payload.payout_type,
+        total_amount: total,
+        item_count: payload.exp_ids.length,
+        summary_text: '預覽核銷 ' + payload.exp_ids.length + ' 筆',
+        status: '有效',
+      });
+      recomputeMockSummary();
+      return {
+        ok: true,
+        payout_id: 'PAY-PREVIEW-' + payload.payee,
+        notify_text: '💸 【預覽】核銷撥款 ' + payload.payee + ' $' + total,
+        summary: JSON.parse(JSON.stringify(mockDb.summary)),
+      };
+    }
+
+    if (action === 'voidPayout') {
+      const p = mockDb.payouts.find(function (x) { return x.payout_id === payload.payout_id; });
+      if (p) p.status = '已沖銷作廢';
+      mockDb.pending.forEach(function (x) {
+        if (x.payout_id === payload.payout_id) {
+          x.status = '待核銷';
+          x.payout_id = '';
+          mockDb.summary[x.fund_type].total_paid_expense -= x.amount;
+          mockDb.summary[x.fund_type].current_balance += x.amount;
+        }
+      });
+      recomputeMockSummary();
+      return { ok: true, summary: JSON.parse(JSON.stringify(mockDb.summary)) };
+    }
+
+    if (action === 'addIncome') {
+      const items = payload.items || [payload];
+      let sum = 0;
+      items.forEach(function (it) {
+        const amt = Number(it.amount);
+        sum += amt;
+        mockDb.incomes.unshift({
+          inc_id: 'INC-PREVIEW-' + Date.now(),
+          fund_type: it.fund_type,
+          income_date: it.income_date,
+          billing_month: it.billing_month,
+          payer: it.payer,
+          income_type: it.income_type,
+          amount: amt,
+          status: '有效',
+          note: it.note || '',
+        });
+        mockDb.summary[it.fund_type].total_income += amt;
+        mockDb.summary[it.fund_type].current_balance += amt;
+      });
+      return {
+        ok: true,
+        total_amount: sum,
+        notify_text: '💰 【預覽】入帳 $' + sum,
+        summary: JSON.parse(JSON.stringify(mockDb.summary)),
+      };
+    }
+
+    if (action === 'publishRuleRevision') {
+      const today = getTodayTaiwan();
+      const eff = payload.effective_date || today;
+      const prevDay = getPrevIsoDate(eff);
+      const isImm = eff <= today;
+      const entries = [
+        { rule_category: '月繳金額', content: (payload.amount_content || '').trim() },
+        { rule_category: '支用範圍', content: (payload.usage_content || '').trim() },
+        { rule_category: '其他', content: (payload.other_content || '').trim() },
+      ].filter(function (e) { return Boolean(e.content); });
+
+      entries.forEach(function (entry) {
+        mockDb.rules.forEach(function (r) {
+          if (r.fund_type === payload.fund_type && r.rule_category === entry.rule_category && r.status === '現行有效') {
+            r.end_date = prevDay;
+            if (isImm) r.status = '已廢止';
+          }
+        });
+        mockDb.rules.unshift({
+          rule_id: 'RUL-PREVIEW-' + (mockDb.rules.length + 1),
+          fund_type: payload.fund_type,
+          rule_category: entry.rule_category,
+          target_member: '全員',
+          numeric_value: null,
+          rule_content: entry.content,
+          effective_date: eff,
+          end_date: '',
+          status: isImm ? '現行有效' : '已排程生效',
+          meeting_ref: payload.meeting_ref || '',
+        });
+      });
+      return { ok: true };
+    }
+
+    return { ok: true };
+  }
+
+  // ==================== 純文字算式前端即時驗算 ====================
+  function parseLocalTextPreview(rawText, fundType, defaultDate) {
+    let text = String(rawText || '').trim().replace(/＋/g, '+').replace(/＝/g, '=').replace(/：/g, ':');
+    text = text.replace(/(\d),(?=\d{3}(?:\D|$))/g, '$1');
+    if (!text) return null;
+
+    let declaredTotal = null;
+    const lines = text.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
+    if (!lines.length) return null;
+
+    const lastLine = lines[lines.length - 1];
+    const standalone = /^(?:=|合計|總計|共)\s*(?:NT\$|\$)?\s*(\d+)\s*(?:元)?$/i.exec(lastLine);
+    if (standalone) {
+      declaredTotal = parseInt(standalone[1], 10);
+      lines.pop();
+    } else {
+      const inline = /^(.*?)=\s*(?:NT\$|\$)?\s*(\d+)\s*(?:元)?$/i.exec(lastLine);
+      if (inline) {
+        declaredTotal = parseInt(inline[2], 10);
+        lines[lines.length - 1] = inline[1].trim();
+      }
+    }
+
+    const entries = [];
+    function parseSeg(seg) {
+      let m = /^(.+?)\s+(?:NT\$|\$)?\s*(\d+)\s*(?:元)?(?:\s+(.*))?$/i.exec(seg);
+      if (m && !/[*+\-/=]/.test(m[1].slice(-1))) {
+        const item = m[1].replace(/[:]+$/, '').trim();
+        const amt = parseInt(m[2], 10);
+        if (item && !/^\d+$/.test(item) && amt > 0) {
+          return { item_name: item, amount: amt, note: (m[3] || '').trim() };
+        }
+      }
+      m = /^([^\d$=+:]+?)\s*[:]?\s*(?:NT\$|\$)?\s*(\d+)\s*(?:元)?(?:\s+(.*))?$/i.exec(seg);
+      if (m) {
+        const amt2 = parseInt(m[2], 10);
+        if (m[1].trim() && amt2 > 0) {
+          return { item_name: m[1].trim(), amount: amt2, note: (m[3] || '').trim() };
+        }
+      }
+      return null;
+    }
+
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      if (!l) continue;
+      if (l.indexOf('+') !== -1) {
+        const parts = l.split('+').map(function (p) { return p.trim(); }).filter(Boolean).map(parseSeg);
+        if (parts.length >= 2 && parts.every(Boolean)) {
+          parts.forEach(function (p) { entries.push(p); });
+          continue;
+        }
+      }
+      const single = parseSeg(l);
+      if (!single) return null;
+      entries.push(single);
+    }
+
+    if (declaredTotal !== null && entries.length) {
+      const sum = entries.reduce(function (acc, e) { return acc + e.amount; }, 0);
+      if (sum !== declaredTotal) {
+        const err = new Error('算式驗算不符：明細加總為 $' + sum + '，但輸入總額為 $' + declaredTotal);
+        err.isArithmeticMismatch = true;
+        throw err;
+      }
+    }
+
+    const defaultCat = (store.categoriesByFund[fundType] || ['日常雜支'])[0];
+    return entries.map(function (e) {
+      return {
+        item_name: e.item_name,
+        category: defaultCat,
+        amount: e.amount,
+        expense_date: defaultDate,
+        billing_cycle: '',
+        note: e.note,
+        receipt_urls: [],
+      };
+    });
+  }
+
+  function validateClaimArithmetic() {
+    store.claimForm.arithmeticError = '';
+    if (!store.claimForm.text.trim()) return true;
+    try {
+      parseLocalTextPreview(store.claimForm.text, store.claimForm.fund_type, store.claimForm.expense_date);
+      return true;
+    } catch (e) {
+      if (e.isArithmeticMismatch) {
+        store.claimForm.arithmeticError = e.message;
+        return false;
+      }
+      return true;
+    }
+  }
+
+  // ==================== 共用元素輔助 ====================
+  function renderFabBack() {
+    const cls = store.view === 'admin' ? 'fab-back above-tabs' : 'fab-back';
+    return '<button type="button" class="' + cls + '" id="btn-fab-home" aria-label="返回">←</button>';
+  }
+
+  function bindFabBack() {
+    const btn = document.getElementById('btn-fab-home');
+    if (btn) {
+      btn.onclick = function () {
+        store.view = 'home';
+        render();
+      };
+    }
+  }
+
+  function renderFlash() {
+    if (!store.flash) return '';
+    const cls = store.flash.type === 'error'
+      ? 'alert-error'
+      : (store.flash.type === 'warning' ? 'alert-warning' : 'alert-success');
+    return '<div class="alert ' + cls + '">' + escapeHtml(store.flash.message) + '</div>';
+  }
+
+  function renderUnboundView(whoamiData) {
+    appRoot.classList.add('hidden');
+    unboundEl.classList.remove('hidden');
+    const gid = window.LiffAuth.getGroupId() || '（非從群組開啟）';
+    unboundEl.innerHTML =
+      '<h1 class="page-title">首次使用設定提示</h1>' +
+      '<p class="sub-text">您的 LINE 帳號尚未設定於家庭 4 人白名單中，請將以下 ID 交給管理員填入 GAS 指令碼屬性。</p>' +
+      '<div class="field-group">' +
+      '<label class="field-label">您的 LINE userId</label>' +
+      '<div class="mono-box">' + escapeHtml(whoamiData.userId) + '</div>' +
+      '<button type="button" class="btn btn-outline" id="btn-copy-uid">複製 userId</button>' +
+      '</div>' +
+      '<div class="field-group">' +
+      '<label class="field-label">目前群組 groupId</label>' +
+      '<div class="mono-box">' + escapeHtml(gid) + '</div>' +
+      '<button type="button" class="btn btn-outline" id="btn-copy-gid">複製 groupId</button>' +
+      '</div>';
+
+    document.getElementById('btn-copy-uid').onclick = function () {
+      navigator.clipboard && navigator.clipboard.writeText(whoamiData.userId);
+      this.textContent = '已複製 userId';
+    };
+    document.getElementById('btn-copy-gid').onclick = function () {
+      navigator.clipboard && navigator.clipboard.writeText(gid);
+      this.textContent = '已複製 groupId';
+    };
+  }
+
+  // ==================== 畫面 1：首頁 ====================
+  function renderHome() {
+    const pub = store.summary['公基金'] || {};
+    const bird = store.summary['鳥公款'] || {};
+    const totalPending = (Number(pub.pending_count) || 0) + (Number(bird.pending_count) || 0);
+
+    function balanceCard(name, s) {
+      return (
+        '<button type="button" class="balance-card" data-open-fund="' + name + '">' +
+        '<span class="balance-name">' + name + '</span>' +
+        '<span class="balance-amount">' + formatMoney(s.current_balance) + '</span>' +
+        '<span class="balance-sub">總收入 ' + formatMoney(s.total_income) + '<br>總支出 ' + formatMoney(s.total_paid_expense) + '</span>' +
+        '</button>'
+      );
+    }
+
+    const adminHtml = store.user.isManager
+      ? '<div class="circle-wrap">' +
+        '<button type="button" class="circle-secondary" id="btn-go-admin">管理頁面</button>' +
+        (totalPending > 0 ? '<span class="circle-badge">!</span>' : '') +
+        '</div>'
+      : '';
+
+    appRoot.innerHTML =
+      '<div class="home-screen">' +
+      renderFlash() +
+      '<section class="home-balance-grid">' +
+      balanceCard('公基金', pub) +
+      balanceCard('鳥公款', bird) +
+      '</section>' +
+      '<div class="home-center">' +
+      '<button type="button" class="circle-hero" id="btn-go-claim">請款單</button>' +
+      adminHtml +
+      '</div>' +
+      '</div>';
+
+    appRoot.querySelectorAll('[data-open-fund]').forEach(function (btn) {
+      btn.onclick = function () {
+        openFundDetail(this.getAttribute('data-open-fund'));
+      };
+    });
+
+    document.getElementById('btn-go-claim').onclick = function () {
+      store.flash = null;
+      store.view = 'claim';
+      render();
+    };
+
+    const adminBtn = document.getElementById('btn-go-admin');
+    if (adminBtn) {
+      adminBtn.onclick = openAdminPage;
+    }
+  }
+
+  // ==================== 畫面 2：請款單 ====================
+  function renderClaim() {
+    const f = store.claimForm;
+
+    const fundButtons = ['公基金', '鳥公款'].map(function (ft) {
+      return '<button type="button" class="choice-btn ' + (f.fund_type === ft ? 'active' : '') + '" data-claim-fund="' + ft + '">' + ft + '</button>';
+    }).join('');
+
+    const memberButtons = window.APP_CONFIG.MEMBERS.map(function (m) {
+      return '<button type="button" class="choice-btn ' + (f.requester === m ? 'active' : '') + '" data-claim-req="' + m + '">' + m + '</button>';
+    }).join('');
+
+    const thumbsHtml = f.images.length
+      ? '<div class="thumb-strip">' +
+        f.images.map(function (img, idx) {
+          return (
+            '<div class="thumb-chip">' +
+            '<img src="' + img.dataUrl + '" alt="單據" class="thumb-img" />' +
+            '<button type="button" class="link-btn" data-del-img="' + idx + '">刪除</button>' +
+            '</div>'
+          );
+        }).join('') +
+        '</div>'
+      : '';
+
+    const errBanner = f.arithmeticError
+      ? '<div class="alert alert-error">' + escapeHtml(f.arithmeticError) + '</div>'
+      : '';
+
+    const canParse = !f.arithmeticError && !f.isSubmitting && (f.text.trim().length > 0 || f.images.length > 0);
+
+    appRoot.innerHTML =
+      renderFabBack() +
+      renderFlash() +
+      '<h1 class="page-title">請款單</h1>' +
+      '<div class="form-stack big">' +
+
+      '<div class="field-group">' +
+      '<label class="field-label">基金別*</label>' +
+      '<div class="choice-grid-2">' + fundButtons + '</div>' +
+      '</div>' +
+
+      '<div class="field-group">' +
+      '<label class="field-label">請款人*</label>' +
+      '<div class="choice-grid-4">' + memberButtons + '</div>' +
+      '</div>' +
+
+      '<div class="field-group">' +
+      '<label class="field-label" for="claim-date">消費日*</label>' +
+      '<input type="date" id="claim-date" class="input-control" value="' + escapeHtml(f.expense_date) + '" />' +
+      '</div>' +
+
+      '<div class="field-group">' +
+      '<span class="field-label">上傳單據自動辨識</span>' +
+      (f.images.length < 5 ? '<label for="claim-images" class="file-link">＋ 選擇單據照片</label>' : '') +
+      '<input type="file" id="claim-images" class="hidden" accept="image/*" multiple />' +
+      thumbsHtml +
+      '</div>' +
+
+      '<div class="field-group">' +
+      '<label class="field-label" for="claim-text">直接貼文字明細</label>' +
+      '<textarea id="claim-text" class="textarea-control ' + (f.arithmeticError ? 'input-error' : '') + '" placeholder="例:水費250&#10;舒潔衛生紙6包300">' + escapeHtml(f.text) + '</textarea>' +
+      errBanner +
+      '</div>' +
+
+      '<button type="button" class="btn btn-primary" id="btn-parse-claim" ' + (canParse ? '' : 'disabled') + '>解析請款</button>' +
+      '</div>';
+
+    bindFabBack();
+
+    appRoot.querySelectorAll('[data-claim-fund]').forEach(function (btn) {
+      btn.onclick = function () {
+        store.claimForm.fund_type = this.getAttribute('data-claim-fund');
+        render();
+      };
+    });
+
+    appRoot.querySelectorAll('[data-claim-req]').forEach(function (btn) {
+      btn.onclick = function () {
+        store.claimForm.requester = this.getAttribute('data-claim-req');
+        render();
+      };
+    });
+
+    document.getElementById('claim-date').onchange = function () {
+      store.claimForm.expense_date = this.value || getTodayTaiwan();
+    };
+
+    document.getElementById('claim-images').onchange = async function (e) {
+      const files = e.target.files;
+      if (!files || !files.length) return;
+      try {
+        setLoading(true, '正在讀取圖片...');
+        const res = await window.ImageCompressor.compressFiles(files, store.claimForm.images.length);
+        store.claimForm.images = store.claimForm.images.concat(res.compressed);
+        if (res.truncated) {
+          store.flash = { type: 'warning', message: '單次最多上傳 5 張，超過部分已略過。' };
+        }
+      } catch (err) {
+        store.flash = { type: 'error', message: err.message };
+      } finally {
+        setLoading(false);
+        render();
+      }
+    };
+
+    appRoot.querySelectorAll('[data-del-img]').forEach(function (btn) {
+      btn.onclick = function () {
+        const idx = parseInt(this.getAttribute('data-del-img'), 10);
+        store.claimForm.images.splice(idx, 1);
+        render();
+      };
+    });
+
+    const textEl = document.getElementById('claim-text');
+    textEl.oninput = function () {
+      const prevErr = store.claimForm.arithmeticError;
+      store.claimForm.text = this.value;
+      validateClaimArithmetic();
+      const btn = document.getElementById('btn-parse-claim');
+      if (btn) {
+        btn.disabled = Boolean(store.claimForm.arithmeticError) || (!store.claimForm.text.trim() && !store.claimForm.images.length);
+      }
+      if (prevErr !== store.claimForm.arithmeticError) {
+        const pos = this.selectionStart;
+        render();
+        const newEl = document.getElementById('claim-text');
+        if (newEl) {
+          newEl.focus();
+          newEl.setSelectionRange(pos, pos);
+        }
+      }
+    };
+
+    document.getElementById('btn-parse-claim').onclick = async function () {
+      if (!validateClaimArithmetic()) {
+        render();
+        return;
+      }
+      try {
+        store.flash = null;
+        setLoading(true, store.claimForm.images.length ? '正在上傳憑證並辨識...' : '正在解析明細...');
+        const res = await apiCall('parseClaim', {
+          fund_type: store.claimForm.fund_type,
+          requester: store.claimForm.requester,
+          expense_date: store.claimForm.expense_date,
+          text: store.claimForm.text,
+          images: store.claimForm.images.map(function (img) {
+            return { mimeType: img.mimeType, dataUrl: img.dataUrl };
+          }),
+        });
+        store.previewData = {
+          fund_type: res.fund_type,
+          requester: res.requester,
+          engine: res.engine,
+          degraded: Boolean(res.degraded),
+          warning: res.warning || '',
+          items: res.items || [],
+          isSubmitting: false,
+        };
+        store.view = 'preview';
+      } catch (err) {
+        store.flash = { type: 'error', message: err.message };
+      } finally {
+        setLoading(false);
+        render();
+      }
+    };
+  }
+
+  // ==================== 畫面 3：請款確認 ====================
+  function renderPreview() {
+    const p = store.previewData;
+    const engineLabel = p.engine === 'local_zero_token'
+      ? '0 Token 本地解析'
+      : (p.engine === 'degraded_manual' ? '手動輸入模式' : 'AI 辨識');
+
+    const warnHtml = p.warning
+      ? '<div class="alert alert-warning">' + escapeHtml(p.warning) + '</div>'
+      : '';
+
+    const blocksHtml = p.items.map(function (it, idx) {
+      const mergeBtn = idx > 0
+        ? '<button type="button" class="btn btn-outline btn-compact" data-merge-prev="' + idx + '">與上筆合併</button>'
+        : '';
+      const delBtn = p.items.length > 1
+        ? '<button type="button" class="btn btn-outline btn-compact" data-del-preview="' + idx + '">刪除</button>'
+        : '';
+      const imgCount = (it.receipt_urls || []).length;
+
+      return (
+        '<div class="block">' +
+        '<div class="block-header">' +
+        '<span class="badge badge-accent">第 ' + (idx + 1) + ' 筆</span>' +
+        '<div class="action-row">' +
+        '<button type="button" class="btn btn-outline btn-compact" data-split-item="' + idx + '">拆成兩筆</button>' +
+        mergeBtn +
+        delBtn +
+        '</div>' +
+        '</div>' +
+        '<div class="field-group"><label class="field-label">品項名稱</label>' +
+        '<input type="text" class="input-control" data-pv-field="item_name" data-pv-idx="' + idx + '" value="' + escapeHtml(it.item_name) + '" /></div>' +
+        '<div class="field-group"><label class="field-label">實付金額</label>' +
+        '<input type="number" inputmode="numeric" class="input-control" data-pv-field="amount" data-pv-idx="' + idx + '" value="' + escapeHtml(it.amount) + '" /></div>' +
+        '<div class="field-group"><label class="field-label">消費日</label>' +
+        '<input type="date" class="input-control" data-pv-field="expense_date" data-pv-idx="' + idx + '" value="' + escapeHtml(it.expense_date) + '" /></div>' +
+        '<div class="field-group"><label class="field-label">計費週期（選填）</label>' +
+        '<input type="text" class="input-control" data-pv-field="billing_cycle" data-pv-idx="' + idx + '" value="' + escapeHtml(it.billing_cycle || '') + '" placeholder="例：2026/11" /></div>' +
+        '<div class="field-group"><label class="field-label">備註（選填）</label>' +
+        '<input type="text" class="input-control" data-pv-field="note" data-pv-idx="' + idx + '" value="' + escapeHtml(it.note || '') + '" /></div>' +
+        (imgCount > 0 ? '<div class="sub-text">已附單據圖片：' + imgCount + ' 張</div>' : '') +
+        '</div>'
+      );
+    }).join('');
+
+    const totalSum = p.items.reduce(function (acc, it) { return acc + (Number(it.amount) || 0); }, 0);
+
+    appRoot.innerHTML =
+      renderFabBack() +
+      renderFlash() +
+      '<h1 class="page-title">請款確認 <span class="badge">' + engineLabel + '</span></h1>' +
+      '<p class="sub-text">' + escapeHtml(p.fund_type) + '｜請款人：' + escapeHtml(p.requester) + '</p>' +
+      warnHtml +
+      blocksHtml +
+      '<div class="sum-line"><span>合計金額</span><span id="preview-total">' + formatMoney(totalSum) + '</span></div>' +
+      '<div class="btn-grid-2">' +
+      '<button type="button" class="btn btn-outline" id="btn-back-claim">返回修改</button>' +
+      '<button type="button" class="btn btn-success" id="btn-submit-claims" ' + (p.isSubmitting ? 'disabled' : '') + '>確認送出</button>' +
+      '</div>';
+
+    bindFabBack();
+
+    appRoot.querySelectorAll('[data-pv-field]').forEach(function (el) {
+      el.oninput = function () {
+        const idx = parseInt(this.getAttribute('data-pv-idx'), 10);
+        const field = this.getAttribute('data-pv-field');
+        store.previewData.items[idx][field] = this.value;
+        if (field === 'amount') {
+          const sum = store.previewData.items.reduce(function (a, b) { return a + (Number(b.amount) || 0); }, 0);
+          const totalEl = document.getElementById('preview-total');
+          if (totalEl) totalEl.textContent = formatMoney(sum);
+        }
+      };
+    });
+
+    appRoot.querySelectorAll('[data-split-item]').forEach(function (btn) {
+      btn.onclick = function () {
+        const idx = parseInt(this.getAttribute('data-split-item'), 10);
+        const orig = store.previewData.items[idx];
+        const origAmt = Number(orig.amount) || 0;
+        const half = Math.floor(origAmt / 2);
+        const copy = JSON.parse(JSON.stringify(orig));
+        orig.amount = half > 0 ? half : '';
+        copy.amount = origAmt > 0 ? (origAmt - half) : '';
+        store.previewData.items.splice(idx + 1, 0, copy);
+        render();
+      };
+    });
+
+    appRoot.querySelectorAll('[data-merge-prev]').forEach(function (btn) {
+      btn.onclick = function () {
+        const idx = parseInt(this.getAttribute('data-merge-prev'), 10);
+        if (idx <= 0) return;
+        const prev = store.previewData.items[idx - 1];
+        const cur = store.previewData.items[idx];
+        prev.item_name = [prev.item_name, cur.item_name].filter(Boolean).join(' + ');
+        prev.amount = (Number(prev.amount) || 0) + (Number(cur.amount) || 0);
+        prev.note = [prev.note, cur.note].filter(Boolean).join('；');
+        const urls = (prev.receipt_urls || []).concat(cur.receipt_urls || []);
+        prev.receipt_urls = urls.filter(function (u, i) { return urls.indexOf(u) === i; });
+        store.previewData.items.splice(idx, 1);
+        render();
+      };
+    });
+
+    appRoot.querySelectorAll('[data-del-preview]').forEach(function (btn) {
+      btn.onclick = function () {
+        const idx = parseInt(this.getAttribute('data-del-preview'), 10);
+        store.previewData.items.splice(idx, 1);
+        render();
+      };
+    });
+
+    document.getElementById('btn-back-claim').onclick = function () {
+      store.view = 'claim';
+      render();
+    };
+
+    document.getElementById('btn-submit-claims').onclick = async function () {
+      const items = store.previewData.items;
+      for (let i = 0; i < items.length; i++) {
+        if (!String(items[i].item_name || '').trim()) {
+          store.flash = { type: 'error', message: '第 ' + (i + 1) + ' 筆品項名稱不可空白' };
+          render();
+          return;
+        }
+        const amt = Number(items[i].amount);
+        if (items[i].amount === '' || isNaN(amt) || amt < 0) {
+          store.flash = { type: 'error', message: '第 ' + (i + 1) + ' 筆金額格式不正確' };
+          render();
+          return;
+        }
+      }
+
+      store.previewData.isSubmitting = true;
+      this.disabled = true;
+      try {
+        setLoading(true, '正在送出請款...');
+        const payloadItems = items.map(function (it) {
+          return {
+            fund_type: p.fund_type,
+            requester: p.requester,
+            expense_date: it.expense_date,
+            item_name: String(it.item_name).trim(),
+            category: it.category,
+            amount: Math.round(Number(it.amount)),
+            billing_cycle: String(it.billing_cycle || '').trim(),
+            note: String(it.note || '').trim(),
+            receipt_urls: it.receipt_urls || [],
+          };
+        });
+        const res = await apiCall('submitClaims', {
+          request_id: makeRequestId('CLAIM'),
+          fund_type: p.fund_type,
+          requester: p.requester,
+          items: payloadItems,
+        });
+        if (res.summary) store.summary = res.summary;
+        let notifyNote = '';
+        try {
+          const sent = await window.LiffAuth.sendGroupMessage(res.notify_text);
+          if (sent && sent.sent) notifyNote = '，並已通知家庭群組。';
+        } catch (msgErr) {
+          notifyNote = '（群組通知略過：' + msgErr.message + '）';
+        }
+        store.claimForm.text = '';
+        store.claimForm.images = [];
+        store.claimForm.arithmeticError = '';
+        store.flash = { type: 'success', message: '請款登記完成（共 ' + res.created.length + ' 筆）' + notifyNote };
+        store.view = 'home';
+      } catch (err) {
+        store.flash = { type: 'error', message: err.message };
+      } finally {
+        store.previewData.isSubmitting = false;
+        setLoading(false);
+        render();
+      }
+    };
+  }
+
+  // ==================== 畫面 4：基金收支明細 ====================
+  async function openFundDetail(fundType) {
+    try {
+      store.flash = null;
+      setLoading(true, '正在載入' + fundType + '...');
+      const res = await apiCall('getFundDetail', { fund_type: fundType });
+      store.fundDetail = {
+        fund_type: fundType,
+        filter: 'all',
+        data: res,
+      };
+      store.view = 'fundDetail';
+    } catch (err) {
+      store.flash = { type: 'error', message: err.message };
+    } finally {
+      setLoading(false);
+      render();
+    }
+  }
+
+  function renderFundDetail() {
+    const fd = store.fundDetail;
+    const d = fd.data;
+    const s = d.summary || {};
+
+    const combined = [];
+    if (fd.filter === 'all' || fd.filter === 'expense') {
+      (d.paid_expenses || []).forEach(function (e) {
+        combined.push({ kind: 'expense', date: e.expense_date, data: e });
+      });
+    }
+    if (fd.filter === 'all' || fd.filter === 'income') {
+      (d.incomes || []).forEach(function (inc) {
+        combined.push({ kind: 'income', date: inc.income_date, data: inc });
+      });
+    }
+    combined.sort(function (a, b) { return b.date.localeCompare(a.date); });
+
+    const filterBtns = [
+      { key: 'all', label: '全部' },
+      { key: 'expense', label: '支出' },
+      { key: 'income', label: '收入' },
+    ].map(function (t) {
+      return '<button type="button" class="filter-btn ' + (fd.filter === t.key ? 'active' : '') + '" data-tx-filter="' + t.key + '">' + t.label + '</button>';
+    }).join('');
+
+    const rowsHtml = combined.slice(0, 120).map(function (row, idx) {
+      if (row.kind === 'income') {
+        const inc = row.data;
+        const sub = inc.income_date + '｜' + inc.income_type + '｜繳款人：' + inc.payer;
+        return (
+          '<div class="tx-row">' +
+          '<div class="tx-top">' +
+          '<span class="tx-title">' + escapeHtml(inc.billing_month || '入帳') + ' 入帳</span>' +
+          '<span class="tx-amount income">+' + formatMoney(inc.amount) + '</span>' +
+          '</div>' +
+          '<div class="tx-bottom"><div class="tx-sub">' + escapeHtml(sub) + (inc.note ? '｜' + escapeHtml(inc.note) : '') + '</div></div>' +
+          '</div>'
+        );
+      }
+      const e = row.data;
+      const origPart = (e.original_amount !== null && e.original_amount !== e.amount)
+        ? '（原 ' + formatMoney(e.original_amount) + '）'
+        : '';
+      const sub = e.expense_date + '｜' + e.category + '｜請款人：' + e.requester;
+      const extra = [e.billing_cycle, e.note].filter(Boolean).join('｜');
+      const hasRec = e.receipt_urls && e.receipt_urls.length > 0;
+      const recIcon = hasRec
+        ? '<button type="button" class="emoji-btn" data-open-rec-tx="' + idx + '" aria-label="檢視單據">🖼️</button>'
+        : '';
+
+      return (
+        '<div class="tx-row">' +
+        '<div class="tx-top">' +
+        '<span class="tx-title">' + escapeHtml(e.item_name) + escapeHtml(origPart) + '</span>' +
+        '<span class="tx-amount">-' + formatMoney(e.amount) + '</span>' +
+        '</div>' +
+        '<div class="tx-bottom">' +
+        '<div class="tx-sub">' + escapeHtml(sub) + (extra ? '<br>' + escapeHtml(extra) : '') + '</div>' +
+        recIcon +
+        '</div>' +
+        '</div>'
+      );
+    }).join('');
+
+    appRoot.innerHTML =
+      renderFabBack() +
+      renderFlash() +
+      '<h1 class="page-title">' + escapeHtml(fd.fund_type) + '收支明細</h1>' +
+      '<p class="pending-line">尚待核銷' + (Number(s.pending_count) || 0) + '筆/' + formatMoney(s.pending_amount) + '</p>' +
+      '<div class="filter-row">' + filterBtns + '</div>' +
+      '<div class="tx-list">' +
+      (rowsHtml || '<div class="alert alert-info">目前沒有收支紀錄</div>') +
+      '</div>';
+
+    bindFabBack();
+
+    appRoot.querySelectorAll('[data-tx-filter]').forEach(function (btn) {
+      btn.onclick = function () {
+        store.fundDetail.filter = this.getAttribute('data-tx-filter');
+        render();
+      };
+    });
+
+    appRoot.querySelectorAll('[data-open-rec-tx]').forEach(function (btn) {
+      btn.onclick = function () {
+        const idx = parseInt(this.getAttribute('data-open-rec-tx'), 10);
+        const item = combined[idx];
+        if (item && item.data && item.data.receipt_urls) {
+          openReceiptsModal(item.data.receipt_urls);
+        }
+      };
+    });
+  }
+
+  // ==================== 畫面 5：管理頁面 ====================
+  function resetAdminIncomeRows() {
+    const preset = window.APP_CONFIG.MONTHLY_QUOTA_PRESETS[store.admin.fund_type] || [];
+    store.admin.incomeRows = preset.map(function (p) {
+      return { payer: p.payer, checked: true, amount: String(p.amount) };
+    });
+  }
+
+  async function loadAdminFundData(fundType) {
+    setLoading(true, '載入' + fundType + '資料...');
+    try {
+      const res = await apiCall('getFundDetail', { fund_type: fundType });
+      store.admin.detailCache[fundType] = res;
+      store.admin.selectedExpIds = {};
+      resetAdminIncomeRows();
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function openAdminPage() {
+    if (!store.user.isManager) {
+      store.flash = { type: 'error', message: '此功能僅限管理人使用' };
+      render();
+      return;
+    }
+    try {
+      store.flash = null;
+      if (!store.admin.initializedFund) {
+        store.admin.fund_type = store.user.member === '筑' ? '鳥公款' : '公基金';
+        store.admin.initializedFund = true;
+      }
+      store.admin.tab = 'pending';
+      await loadAdminFundData(store.admin.fund_type);
+      store.view = 'admin';
+    } catch (err) {
+      store.flash = { type: 'error', message: err.message };
+    }
+    render();
+  }
+
+  function openEditExpenseModal(item) {
+    const ad = store.admin;
+    const cats = store.categoriesByFund[ad.fund_type] || [];
+    const catOpts = cats.map(function (c) {
+      return '<option value="' + escapeHtml(c) + '" ' + (c === item.category ? 'selected' : '') + '>' + escapeHtml(c) + '</option>';
+    }).join('');
+    const otherFund = ad.fund_type === '公基金' ? '鳥公款' : '公基金';
+
+    const html =
+      '<h3 class="modal-title">調整明細</h3>' +
+      '<p class="sub-text">' + escapeHtml(item.item_name) + '｜請款人：' + escapeHtml(item.requester) + '</p>' +
+      '<div class="form-stack">' +
+      '<div class="field-group"><label class="field-label">類別</label>' +
+      '<select class="select-control" id="mdl-exp-cat">' + catOpts + '</select></div>' +
+      '<div class="field-group"><label class="field-label">實撥金額</label>' +
+      '<input type="number" inputmode="numeric" class="input-control" id="mdl-exp-amt" value="' + escapeHtml(item.amount) + '" /></div>' +
+      '<div class="field-group"><label class="field-label">計費週期</label>' +
+      '<input type="text" class="input-control" id="mdl-exp-cyc" value="' + escapeHtml(item.billing_cycle || '') + '" /></div>' +
+      '<div class="field-group"><label class="field-label">備註</label>' +
+      '<input type="text" class="input-control" id="mdl-exp-note" value="' + escapeHtml(item.note || '') + '" /></div>' +
+      '</div>' +
+      '<div class="btn-grid-2">' +
+      '<button type="button" class="btn btn-danger" id="mdl-exp-void">作廢此筆</button>' +
+      '<button type="button" class="btn btn-primary" id="mdl-exp-save">儲存調整</button>' +
+      '</div>' +
+      '<div class="btn-grid-2">' +
+      '<button type="button" class="btn btn-outline" id="mdl-exp-move">轉移至' + otherFund + '</button>' +
+      '<button type="button" class="btn btn-outline" id="mdl-exp-cancel">取消</button>' +
+      '</div>';
+
+    openCustomModal(html, function (dlg) {
+      dlg.querySelector('#mdl-exp-cancel').onclick = closeModal;
+
+      dlg.querySelector('#mdl-exp-save').onclick = async function () {
+        const payload = {
+          exp_id: item.exp_id,
+          new_category: dlg.querySelector('#mdl-exp-cat').value,
+          new_amount: dlg.querySelector('#mdl-exp-amt').value,
+          new_billing_cycle: dlg.querySelector('#mdl-exp-cyc').value,
+          new_note: dlg.querySelector('#mdl-exp-note').value,
+        };
+        closeModal();
+        try {
+          setLoading(true, '正在儲存調整...');
+          const res = await apiCall('updateExpenseAdmin', payload);
+          if (res.summary) store.summary = res.summary;
+          await loadAdminFundData(ad.fund_type);
+          store.flash = { type: 'success', message: '已儲存明細調整' };
+        } catch (err) {
+          store.flash = { type: 'error', message: err.message };
+        } finally {
+          setLoading(false);
+          render();
+        }
+      };
+
+      dlg.querySelector('#mdl-exp-void').onclick = function () {
+        openConfirmModal({
+          title: '作廢此筆請款',
+          message: '確定作廢「' + item.item_name + ' ' + formatMoney(item.amount) + '」？作廢後無法復原。',
+          confirmText: '確定作廢',
+          danger: true,
+          onConfirm: async function () {
+            try {
+              setLoading(true, '正在作廢...');
+              const res = await apiCall('updateExpenseAdmin', { exp_id: item.exp_id, void_single: true });
+              if (res.summary) store.summary = res.summary;
+              await loadAdminFundData(ad.fund_type);
+              store.flash = { type: 'success', message: '已作廢該筆明細' };
+            } catch (err) {
+              store.flash = { type: 'error', message: err.message };
+            } finally {
+              setLoading(false);
+              render();
+            }
+          },
+        });
+      };
+
+      dlg.querySelector('#mdl-exp-move').onclick = function () {
+        openConfirmModal({
+          title: '跨基金轉移',
+          message: '確定將「' + item.item_name + '」轉移至「' + otherFund + '」待核銷清單？',
+          confirmText: '確定轉移',
+          onConfirm: async function () {
+            try {
+              setLoading(true, '正在轉移...');
+              const res = await apiCall('updateExpenseAdmin', { exp_id: item.exp_id, new_fund_type: otherFund });
+              if (res.summary) store.summary = res.summary;
+              await loadAdminFundData(ad.fund_type);
+              store.flash = { type: 'success', message: '已轉移至' + otherFund };
+            } catch (err) {
+              store.flash = { type: 'error', message: err.message };
+            } finally {
+              setLoading(false);
+              render();
+            }
+          },
+        });
+      };
+    });
+  }
+
+  function mapRuleDisplayGroup(ruleCategory) {
+    if (ruleCategory === '月繳金額') return '金額';
+    if (ruleCategory === '支用範圍') return '用法';
+    return '其他';
+  }
+
+  function openPublishRuleModal(activeRulesByGroup) {
+    const ad = store.admin;
+
+    function fieldBlock(group, textareaId, placeholder) {
+      return (
+        '<div class="field-group">' +
+        '<div class="label-row">' +
+        '<label class="field-label" for="' + textareaId + '">' + group + '</label>' +
+        (activeRulesByGroup[group]
+          ? '<button type="button" class="link-btn" data-fill-cur="' + group + '">帶入現行</button>'
+          : '') +
+        '</div>' +
+        '<textarea id="' + textareaId + '" class="textarea-control" placeholder="' + placeholder + '"></textarea>' +
+        '</div>'
+      );
+    }
+
+    const html =
+      '<h3 class="modal-title">新增規章（' + escapeHtml(ad.fund_type) + '）</h3>' +
+      '<p class="sub-text">僅需填寫有更動的項目欄位</p>' +
+      '<div class="form-stack">' +
+      '<div class="field-group">' +
+      '<label class="field-label" for="mdl-rul-ref">會議依據</label>' +
+      '<input type="text" id="mdl-rul-ref" class="input-control" placeholder="例：2026.12.03討論" />' +
+      '</div>' +
+      fieldBlock('金額', 'mdl-rul-amt', '調整月繳金額時填寫') +
+      fieldBlock('用法', 'mdl-rul-use', '調整支用範圍時填寫') +
+      fieldBlock('其他', 'mdl-rul-oth', '其他約定') +
+      '<div class="inline-row">' +
+      '<label class="field-label" for="mdl-rul-eff">生效日</label>' +
+      '<input type="date" id="mdl-rul-eff" class="input-control" value="' + escapeHtml(getTodayTaiwan()) + '" />' +
+      '</div>' +
+      '</div>' +
+      '<div class="btn-grid-2">' +
+      '<button type="button" class="btn btn-outline" id="mdl-rul-cancel">取消</button>' +
+      '<button type="button" class="btn btn-primary" id="mdl-rul-submit">更新規章</button>' +
+      '</div>';
+
+    openCustomModal(html, function (dlg) {
+      dlg.querySelector('#mdl-rul-cancel').onclick = closeModal;
+
+      dlg.querySelectorAll('[data-fill-cur]').forEach(function (btn) {
+        btn.onclick = function () {
+          const g = this.getAttribute('data-fill-cur');
+          const txt = activeRulesByGroup[g] ? activeRulesByGroup[g].rule_content : '';
+          if (g === '金額') dlg.querySelector('#mdl-rul-amt').value = txt;
+          else if (g === '用法') dlg.querySelector('#mdl-rul-use').value = txt;
+          else dlg.querySelector('#mdl-rul-oth').value = txt;
+        };
+      });
+
+      dlg.querySelector('#mdl-rul-submit').onclick = async function () {
+        const amtVal = dlg.querySelector('#mdl-rul-amt').value.trim();
+        const useVal = dlg.querySelector('#mdl-rul-use').value.trim();
+        const othVal = dlg.querySelector('#mdl-rul-oth').value.trim();
+        const effVal = dlg.querySelector('#mdl-rul-eff').value || getTodayTaiwan();
+        const refVal = dlg.querySelector('#mdl-rul-ref').value.trim();
+
+        if (!amtVal && !useVal && !othVal) {
+          store.flash = { type: 'error', message: '請至少填寫一項規章內容' };
+          closeModal();
+          render();
+          return;
+        }
+
+        closeModal();
+        try {
+          setLoading(true, '正在更新規章並覆蓋舊版...');
+          await apiCall('publishRuleRevision', {
+            fund_type: ad.fund_type,
+            effective_date: effVal,
+            meeting_ref: refVal,
+            amount_content: amtVal,
+            usage_content: useVal,
+            other_content: othVal,
+          });
+          await loadAdminFundData(ad.fund_type);
+          store.flash = { type: 'success', message: '規章已更新完成' };
+        } catch (err) {
+          store.flash = { type: 'error', message: err.message };
+        } finally {
+          setLoading(false);
+          render();
+        }
+      };
+    });
+  }
+
+  function renderAdmin() {
+    const ad = store.admin;
+    const detail = ad.detailCache[ad.fund_type] || { pending_expenses: [], payouts: [], rules: [] };
+    const pendingList = detail.pending_expenses || [];
+
+    const topTabs = [
+      { key: 'pending', label: '待核銷 ' + pendingList.length },
+      { key: 'income', label: '入帳記錄' },
+      { key: 'rules', label: '規章維護' },
+    ].map(function (t) {
+      return '<button type="button" class="top-tab ' + (ad.tab === t.key ? 'active' : '') + '" data-ad-tab="' + t.key + '">' + t.label + '</button>';
+    }).join('');
+
+    let bodyHtml = '';
+    let checkedItems = [];
+    let checkedSum = 0;
+
+    // ---------- 分頁：待核銷 ----------
+    if (ad.tab === 'pending') {
+      const groupsMap = {};
+      pendingList.forEach(function (it) {
+        if (!groupsMap[it.requester]) groupsMap[it.requester] = [];
+        groupsMap[it.requester].push(it);
+      });
+
+      const groups = Object.keys(groupsMap).map(function (req) {
+        const items = groupsMap[req].slice().sort(function (a, b) {
+          return a.expense_date.localeCompare(b.expense_date) || a.exp_id.localeCompare(b.exp_id);
+        });
+        const total = items.reduce(function (a, b) { return a + Number(b.amount || 0); }, 0);
+        return { requester: req, earliestDate: items[0].expense_date, total: total, items: items };
+      }).sort(function (a, b) {
+        return a.earliestDate.localeCompare(b.earliestDate) || a.requester.localeCompare(b.requester);
+      });
+
+      checkedItems = pendingList.filter(function (x) { return ad.selectedExpIds[x.exp_id]; });
+      checkedSum = checkedItems.reduce(function (a, b) { return a + Number(b.amount || 0); }, 0);
+      const hasTransferItem = checkedItems.some(function (x) { return x.category === '公款互轉'; });
+
+      const groupsHtml = groups.map(function (g) {
+        const allGroupChecked = g.items.every(function (x) { return ad.selectedExpIds[x.exp_id]; });
+        const itemsHtml = g.items.map(function (it) {
+          const isChecked = Boolean(ad.selectedExpIds[it.exp_id]);
+          const hasRec = it.receipt_urls && it.receipt_urls.length > 0;
+          const sub = [it.expense_date, it.category, it.billing_cycle, it.note].filter(Boolean).join('｜');
+          return (
+            '<div class="admin-row ' + (isChecked ? 'checked' : '') + '">' +
+            '<div class="admin-row-top">' +
+            '<label class="admin-row-label">' +
+            '<input type="checkbox" class="chk-small" data-pay-chk="' + escapeHtml(it.exp_id) + '" ' + (isChecked ? 'checked' : '') + ' />' +
+            '<span>' + escapeHtml(it.item_name) + ' ' + formatMoney(it.amount) + '</span>' +
+            '</label>' +
+            '<button type="button" class="emoji-btn" data-edit-exp="' + escapeHtml(it.exp_id) + '" aria-label="調整明細">✏️</button>' +
+            '</div>' +
+            '<div class="tx-bottom">' +
+            '<div class="tx-sub">' + escapeHtml(sub) + '</div>' +
+            (hasRec ? '<button type="button" class="emoji-btn" data-ad-rec="' + escapeHtml(it.exp_id) + '" aria-label="檢視單據">🖼️</button>' : '') +
+            '</div>' +
+            '</div>'
+          );
+        }).join('');
+
+        return (
+          '<div class="admin-group">' +
+          '<label class="admin-group-header">' +
+          '<input type="checkbox" class="chk-small" data-grp-chk="' + escapeHtml(g.requester) + '" ' + (allGroupChecked ? 'checked' : '') + ' />' +
+          '<span>' + escapeHtml(g.requester) + ' (' + g.items.length + '筆/' + formatMoney(g.total) + ')</span>' +
+          '</label>' +
+          itemsHtml +
+          '</div>'
+        );
+      }).join('');
+
+      const transferBox = hasTransferItem
+        ? '<div class="alert alert-warning">' +
+          '<label class="admin-row-label">' +
+          '<input type="checkbox" class="chk-small" id="chk-sync-transfer" ' + (ad.syncTransferIncome ? 'checked' : '') + ' />' +
+          '<span>含「公款互轉」：同步於另一基金新增等額收入</span>' +
+          '</label>' +
+          '</div>'
+        : '';
+
+      const payoutsHtml = (detail.payouts || []).slice(0, 12).map(function (p) {
+        return (
+          '<div class="tx-row">' +
+          '<div class="tx-top">' +
+          '<span class="tx-title">' + escapeHtml(p.payout_id) + '｜' + escapeHtml(p.payee) + '</span>' +
+          '<span class="tx-amount">' + formatMoney(p.total_amount) + '</span>' +
+          '</div>' +
+          '<div class="tx-bottom">' +
+          '<div class="tx-sub">' + escapeHtml(p.paid_date) + '｜' + escapeHtml(p.status) + '</div>' +
+          (p.status === '有效'
+            ? '<button type="button" class="link-btn" data-void-payout="' + escapeHtml(p.payout_id) + '">整批作廢</button>'
+            : '') +
+          '</div>' +
+          '</div>'
+        );
+      }).join('');
+
+      bodyHtml =
+        (groups.length ? groupsHtml : '<div class="alert alert-info">目前沒有待核銷明細</div>') +
+        transferBox +
+        '<div class="inline-row">' +
+        '<label class="field-label" for="ad-paid-date">撥款日</label>' +
+        '<input type="date" class="input-control" id="ad-paid-date" value="' + escapeHtml(ad.paid_date) + '" />' +
+        '</div>' +
+        '<button type="button" class="btn btn-success" id="btn-batch-payout" ' + (checkedItems.length && !ad.isSubmitting ? '' : 'disabled') + '>' +
+        (checkedItems.length ? '確認撥款' + formatMoney(checkedSum) : '確認撥款') +
+        '</button>' +
+        '<details><summary>近期撥款批次（' + (detail.payouts || []).length + '）</summary>' +
+        '<div class="tx-list">' + (payoutsHtml || '<div class="sub-text">尚無系統撥款紀錄</div>') + '</div>' +
+        '</details>';
+    }
+
+    // ---------- 分頁：入帳記錄 ----------
+    else if (ad.tab === 'income') {
+      const rowsHtml = ad.incomeRows.map(function (r, idx) {
+        return (
+          '<div class="income-row">' +
+          '<label class="income-payer-label">' +
+          '<input type="checkbox" class="chk-small" data-inc-chk="' + idx + '" ' + (r.checked ? 'checked' : '') + ' />' +
+          '<span>' + escapeHtml(r.payer) + '</span>' +
+          '</label>' +
+          '<input type="number" inputmode="numeric" class="input-control" data-inc-amt="' + idx + '" value="' + escapeHtml(r.amount) + '" ' + (r.checked ? '' : 'disabled') + ' />' +
+          '</div>'
+        );
+      }).join('');
+
+      const selectedInc = ad.incomeRows.filter(function (r) { return r.checked && Number(r.amount) > 0; });
+      const incSum = selectedInc.reduce(function (a, b) { return a + (Number(b.amount) || 0); }, 0);
+
+      bodyHtml =
+        '<div class="form-stack">' +
+        '<div class="inline-row">' +
+        '<label class="field-label" for="inc-month">入帳月份</label>' +
+        '<input type="month" class="input-control" id="inc-month" value="' + escapeHtml(ad.billingMonth) + '" />' +
+        '</div>' +
+        rowsHtml +
+        '<div class="field-group">' +
+        '<label class="field-label" for="inc-note">備註（選填）</label>' +
+        '<input type="text" class="input-control" id="inc-note" value="' + escapeHtml(ad.incomeNote) + '" placeholder="非固定月繳時可加註說明" />' +
+        '</div>' +
+        '<div class="sum-line"><span>合計（' + selectedInc.length + ' 人）</span><span id="inc-total">' + formatMoney(incSum) + '</span></div>' +
+        '<button type="button" class="btn btn-success" id="btn-submit-income" ' + (selectedInc.length && !ad.isSubmitting ? '' : 'disabled') + '>確認入帳</button>' +
+        '</div>';
+    }
+
+    // ---------- 分頁：規章維護 ----------
+    else {
+      const rules = detail.rules || [];
+      const activeRules = rules.filter(function (r) { return r.status === '現行有效'; });
+      const inactiveRules = rules.filter(function (r) { return r.status !== '現行有效'; });
+
+      const activeByGroup = { '金額': null, '用法': null, '其他': null };
+      activeRules.forEach(function (r) {
+        const grp = mapRuleDisplayGroup(r.rule_category);
+        if (!activeByGroup[grp]) activeByGroup[grp] = r;
+      });
+
+      const activeHtml = ['金額', '用法', '其他'].map(function (grp) {
+        const list = activeRules.filter(function (r) { return mapRuleDisplayGroup(r.rule_category) === grp; });
+        if (!list.length) {
+          return '<div class="rule-block"><span class="rule-tag">' + grp + '</span><span class="sub-text">尚無現行約定</span></div>';
+        }
+        return list.map(function (r) {
+          return (
+            '<div class="rule-block">' +
+            '<span class="rule-tag">' + grp + '</span>' +
+            '<strong>' + escapeHtml(r.rule_content) + '</strong>' +
+            '</div>'
+          );
+        }).join('');
+      }).join('');
+
+      const historyHtml = inactiveRules.map(function (r) {
+        const grp = mapRuleDisplayGroup(r.rule_category);
+        return (
+          '<div class="rule-block">' +
+          '<span class="rule-tag">' + grp + '｜' + escapeHtml(r.status) + '｜' + escapeHtml(r.effective_date) + (r.end_date ? ' ~ ' + escapeHtml(r.end_date) : '') + '</span>' +
+          '<span class="sub-text" style="color:var(--text);">' + escapeHtml(r.rule_content) + '</span>' +
+          '</div>'
+        );
+      }).join('');
+
+      bodyHtml =
+        '<div>' + activeHtml + '</div>' +
+        '<button type="button" class="btn btn-primary" id="btn-open-new-rule">新增規章</button>' +
+        '<details><summary>歷史規章（已失效／排程 ' + inactiveRules.length + '）</summary>' +
+        (historyHtml || '<div class="sub-text">尚無歷史規章</div>') +
+        '</details>';
+
+      ad._activeRulesByGroup = activeByGroup;
+    }
+
+    const bottomTabsHtml =
+      '<nav class="bottom-tabs">' +
+      ['公基金', '鳥公款'].map(function (ft) {
+        return '<button type="button" class="bottom-tab ' + (ad.fund_type === ft ? 'active' : '') + '" data-ad-fund="' + ft + '">' + ft + '</button>';
+      }).join('') +
+      '</nav>';
+
+    appRoot.innerHTML =
+      renderFabBack() +
+      renderFlash() +
+      '<h1 class="page-title">' + escapeHtml(ad.fund_type) + '管理頁面</h1>' +
+      '<div class="top-tabs">' + topTabs + '</div>' +
+      bodyHtml +
+      bottomTabsHtml;
+
+    bindFabBack();
+
+    appRoot.querySelectorAll('[data-ad-fund]').forEach(function (btn) {
+      btn.onclick = async function () {
+        const ft = this.getAttribute('data-ad-fund');
+        if (ft === store.admin.fund_type) return;
+        store.admin.fund_type = ft;
+        await loadAdminFundData(ft);
+        render();
+      };
+    });
+
+    appRoot.querySelectorAll('[data-ad-tab]').forEach(function (btn) {
+      btn.onclick = function () {
+        store.admin.tab = this.getAttribute('data-ad-tab');
+        render();
+      };
+    });
+
+    if (ad.tab === 'pending') {
+      appRoot.querySelectorAll('[data-grp-chk]').forEach(function (chk) {
+        chk.onchange = function () {
+          const req = this.getAttribute('data-grp-chk');
+          const checked = this.checked;
+          pendingList.forEach(function (it) {
+            if (it.requester === req) {
+              if (checked) store.admin.selectedExpIds[it.exp_id] = true;
+              else delete store.admin.selectedExpIds[it.exp_id];
+            }
+          });
+          render();
+        };
+      });
+
+      appRoot.querySelectorAll('[data-pay-chk]').forEach(function (chk) {
+        chk.onchange = function () {
+          const id = this.getAttribute('data-pay-chk');
+          if (this.checked) store.admin.selectedExpIds[id] = true;
+          else delete store.admin.selectedExpIds[id];
+          render();
+        };
+      });
+
+      appRoot.querySelectorAll('[data-edit-exp]').forEach(function (btn) {
+        btn.onclick = function () {
+          const id = this.getAttribute('data-edit-exp');
+          const item = pendingList.find(function (x) { return x.exp_id === id; });
+          if (item) openEditExpenseModal(item);
+        };
+      });
+
+      appRoot.querySelectorAll('[data-ad-rec]').forEach(function (btn) {
+        btn.onclick = function () {
+          const id = this.getAttribute('data-ad-rec');
+          const item = pendingList.find(function (x) { return x.exp_id === id; });
+          if (item && item.receipt_urls) openReceiptsModal(item.receipt_urls);
+        };
+      });
+
+      const syncChk = document.getElementById('chk-sync-transfer');
+      if (syncChk) {
+        syncChk.onchange = function () { store.admin.syncTransferIncome = this.checked; };
+      }
+
+      document.getElementById('ad-paid-date').onchange = function () {
+        store.admin.paid_date = this.value || getTodayTaiwan();
+      };
+
+      document.getElementById('btn-batch-payout').onclick = function () {
+        const selected = pendingList.filter(function (x) { return ad.selectedExpIds[x.exp_id]; });
+        if (!selected.length) return;
+
+        const byPayee = {};
+        selected.forEach(function (it) {
+          if (!byPayee[it.requester]) byPayee[it.requester] = [];
+          byPayee[it.requester].push(it.exp_id);
+        });
+        const payees = Object.keys(byPayee);
+        const totalAmt = selected.reduce(function (a, b) { return a + Number(b.amount || 0); }, 0);
+
+        openConfirmModal({
+          title: '確認核銷撥款',
+          message: '即將撥款給 ' + payees.join('、') + '，共 ' + selected.length + ' 筆合計 ' + formatMoney(totalAmt) + '。',
+          confirmText: '確認撥款',
+          onConfirm: async function () {
+            store.admin.isSubmitting = true;
+            try {
+              setLoading(true, '正在寫入撥款紀錄...');
+              const notifyLines = [];
+              for (let i = 0; i < payees.length; i++) {
+                const payee = payees[i];
+                const payoutType = payee === store.user.member ? '管理人自墊沖銷' : '轉帳撥款';
+                const res = await apiCall('batchPayout', {
+                  request_id: makeRequestId('PAY'),
+                  fund_type: ad.fund_type,
+                  payee: payee,
+                  payout_type: payoutType,
+                  paid_date: ad.paid_date,
+                  exp_ids: byPayee[payee],
+                  sync_transfer_income: ad.syncTransferIncome,
+                });
+                if (res.summary) store.summary = res.summary;
+                if (res.notify_text) notifyLines.push(res.notify_text);
+              }
+              if (notifyLines.length) {
+                try {
+                  await window.LiffAuth.sendGroupMessage(notifyLines.join('\n\n'));
+                } catch (e) {}
+              }
+              await loadAdminFundData(ad.fund_type);
+              store.flash = { type: 'success', message: '撥款完成（共 ' + selected.length + ' 筆 ' + formatMoney(totalAmt) + '）' };
+            } catch (err) {
+              store.flash = { type: 'error', message: err.message };
+            } finally {
+              store.admin.isSubmitting = false;
+              setLoading(false);
+              render();
+            }
+          },
+        });
+      };
+
+      appRoot.querySelectorAll('[data-void-payout]').forEach(function (btn) {
+        btn.onclick = function () {
+          const pid = this.getAttribute('data-void-payout');
+          openConfirmModal({
+            title: '整批沖銷作廢',
+            message: '確定將批次 ' + pid + ' 整批沖銷作廢？所有明細將退回待核銷狀態。',
+            confirmText: '確定作廢',
+            danger: true,
+            onConfirm: async function () {
+              try {
+                setLoading(true, '正在整批沖銷作廢...');
+                const res = await apiCall('voidPayout', { payout_id: pid });
+                if (res.summary) store.summary = res.summary;
+                await loadAdminFundData(ad.fund_type);
+                store.flash = { type: 'success', message: '已整批沖銷作廢 ' + pid };
+              } catch (err) {
+                store.flash = { type: 'error', message: err.message };
+              } finally {
+                setLoading(false);
+                render();
+              }
+            },
+          });
+        };
+      });
+    } else if (ad.tab === 'income') {
+      document.getElementById('inc-month').onchange = function () { store.admin.billingMonth = this.value; };
+      document.getElementById('inc-note').oninput = function () { store.admin.incomeNote = this.value; };
+
+      appRoot.querySelectorAll('[data-inc-chk]').forEach(function (chk) {
+        chk.onchange = function () {
+          const idx = parseInt(this.getAttribute('data-inc-chk'), 10);
+          store.admin.incomeRows[idx].checked = this.checked;
+          render();
+        };
+      });
+
+      appRoot.querySelectorAll('[data-inc-amt]').forEach(function (inp) {
+        inp.oninput = function () {
+          const idx = parseInt(this.getAttribute('data-inc-amt'), 10);
+          store.admin.incomeRows[idx].amount = this.value;
+          const selected = store.admin.incomeRows.filter(function (r) { return r.checked && Number(r.amount) > 0; });
+          const sum = selected.reduce(function (a, b) { return a + (Number(b.amount) || 0); }, 0);
+          const totalEl = document.getElementById('inc-total');
+          if (totalEl) totalEl.textContent = formatMoney(sum);
+          const subBtn = document.getElementById('btn-submit-income');
+          if (subBtn) subBtn.disabled = selected.length === 0 || store.admin.isSubmitting;
+        };
+      });
+
+      document.getElementById('btn-submit-income').onclick = async function () {
+        const selected = store.admin.incomeRows.filter(function (r) { return r.checked && Number(r.amount) > 0; });
+        if (!selected.length) return;
+        const today = getTodayTaiwan();
+        const items = selected.map(function (r) {
+          return {
+            fund_type: ad.fund_type,
+            income_date: today,
+            billing_month: ad.billingMonth,
+            payer: r.payer,
+            income_type: ad.incomeNote.trim() ? '其他' : '每月固定',
+            amount: Math.round(Number(r.amount)),
+            note: ad.incomeNote.trim(),
+          };
+        });
+
+        store.admin.isSubmitting = true;
+        this.disabled = true;
+        try {
+          setLoading(true, '正在寫入入帳紀錄...');
+          const res = await apiCall('addIncome', {
+            request_id: makeRequestId('INC'),
+            items: items,
+          });
+          if (res.summary) store.summary = res.summary;
+          try {
+            await window.LiffAuth.sendGroupMessage(res.notify_text);
+          } catch (e) {}
+          store.admin.incomeNote = '';
+          store.flash = { type: 'success', message: '入帳完成，合計 ' + formatMoney(res.total_amount) };
+        } catch (err) {
+          store.flash = { type: 'error', message: err.message };
+        } finally {
+          store.admin.isSubmitting = false;
+          setLoading(false);
+          render();
+        }
+      };
+    } else {
+      document.getElementById('btn-open-new-rule').onclick = function () {
+        openPublishRuleModal(ad._activeRulesByGroup || {});
+      };
+    }
+  }
+
+  function render() {
+    appRoot.classList.toggle('has-fab', store.view !== 'home' && store.view !== 'admin');
+    appRoot.classList.toggle('has-bottom-nav', store.view === 'admin');
+    if (store.view === 'home') renderHome();
+    else if (store.view === 'claim') renderClaim();
+    else if (store.view === 'preview') renderPreview();
+    else if (store.view === 'fundDetail') renderFundDetail();
+    else if (store.view === 'admin') renderAdmin();
+  }
+
+  // ==================== 應用初始化 ====================
+  async function bootstrap() {
+    try {
+      setLoading(true, '正在驗證 LINE 身分...');
+      const session = await window.LiffAuth.initSession();
+      if (session.blocked) {
+        setLoading(false);
+        blockerEl.classList.remove('hidden');
+        return;
+      }
+      if (session.redirecting) {
+        return;
+      }
+
+      store.previewMode = Boolean(session.previewMode);
+      if (store.previewMode) {
+        previewBannerEl.classList.remove('hidden');
+      }
+
+      try {
+        const dash = await apiCall('getDashboard', {});
+        store.user = dash.user;
+        store.summary = dash.summary || {};
+        store.categoriesByFund = dash.categories_by_fund || {};
+        store.claimForm.requester = dash.user.member || '爸';
+        appRoot.classList.remove('hidden');
+        render();
+      } catch (err) {
+        if (err.code === 'FORBIDDEN') {
+          const who = await apiCall('whoami', {});
+          renderUnboundView(who);
+          return;
+        }
+        throw err;
+      }
+    } catch (fatalErr) {
+      appRoot.classList.remove('hidden');
+      appRoot.innerHTML =
+        '<div class="alert alert-error">系統初始化失敗：' + escapeHtml(fatalErr.message) + '</div>';
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  bootstrap();
+})();

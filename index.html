@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>家庭共同基金</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- 本機預覽模式提醒條（僅私網 ?preview=1 顯示） -->
+  <div id="preview-banner" class="preview-banner hidden">
+    本機畫面預覽模式（假資料，未連線試算表）
+  </div>
+
+  <!-- 外部瀏覽器全螢幕封鎖畫面 -->
+  <div id="external-blocker" class="blocker-screen hidden">
+    <div class="blocker-card">
+      <h1 class="blocker-title">無法在外部瀏覽器開啟</h1>
+      <p class="blocker-desc">請回到 LINE 家庭群組，從頂部公告點開</p>
+    </div>
+  </div>
+
+  <!-- 未綁定白名單或群組 ID 輔助畫面 -->
+  <div id="unbound-view" class="app-container hidden"></div>
+
+  <!-- 全螢幕處理中遮罩 -->
+  <div id="loading-overlay" class="loading-overlay hidden">
+    <div class="loading-box" id="loading-text">載入中，請稍候...</div>
+  </div>
+
+  <!-- 自製彈窗容器 -->
+  <div id="modal-root" class="modal-backdrop hidden"></div>
+
+  <!-- 主應用容器 -->
+  <main id="app-root" class="app-container hidden"></main>
+
+  <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/image-compress.js"></script>
+  <script src="js/liff-auth.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

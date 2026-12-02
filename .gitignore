@@ -1,0 +1,20 @@
+# Notion 匯出資料夾與家庭敏感文件（含帳務 CSV、單據圖檔、規格書與會議紀錄，嚴禁上傳 GitHub）
+*_ExportBlock-*/
+*_ExportBlock-*
+SPEC.md
+家庭會議紀錄/
+家庭會議紀錄
+
+# 帳務匯出與敏感設定檔
+*.csv
+.env
+*.secret
+.clasp.json
+GEMINI.md
+migration_output/
+scripts/
+gas/
+
+# 作業系統暫存檔
+.DS_Store
+Thumbs.db
