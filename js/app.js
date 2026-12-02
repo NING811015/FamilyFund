@@ -1980,9 +1980,6 @@
   syncDashCacheSummary();
 }
           await loadAdminFundData(ad.fund_type, true);
-          try {
-            await window.LiffAuth.sendGroupMessage(res.notify_text);
-          } catch (e) {}
           store.flash = { type: 'success', message: '入帳完成，合計 ' + formatMoney(res.total_amount) };
         } catch (err) {
           store.flash = { type: 'error', message: err.message };
