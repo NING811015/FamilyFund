@@ -58,7 +58,7 @@ body {
 }
 
 .app-container.has-bottom-nav {
-  padding-bottom: 160px;
+  padding-bottom: 120px;
 }
 
 /* 預覽模式提示條 */
@@ -133,17 +133,17 @@ body {
 /* 右下角返回箭頭（純文字，無框） */
 .fab-back {
   position: fixed;
-  right: 14px;
-  bottom: 14px;
+  right: 12px;
+  bottom: 12px;
   z-index: 50;
-  min-width: 56px;
-  min-height: 56px;
-  padding: 0 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 6px;
   border: none;
   background: none;
   color: var(--accent);
-  font-size: 2.6rem;
-  font-weight: 700;
+  font-size: 1.7rem;
+  font-weight: 800;
   line-height: 1;
   font-family: inherit;
   cursor: pointer;
@@ -151,7 +151,7 @@ body {
 }
 
 .fab-back.above-tabs {
-  bottom: 84px;
+  bottom: 62px;
 }
 
 /* 標題與文字 */
@@ -297,8 +297,8 @@ body {
 }
 
 .form-stack.big {
-  gap: 26px;
-  font-size: 1.15rem;
+  gap: 18px;
+  font-size: 1.1rem;
 }
 
 .field-group {
@@ -346,8 +346,8 @@ body {
 
 .form-stack.big .input-control,
 .form-stack.big .textarea-control {
-  min-height: 54px;
-  font-size: 1.2rem;
+  min-height: 46px;
+  font-size: 1.1rem;
 }
 
 .textarea-control {
@@ -356,7 +356,44 @@ body {
 }
 
 .form-stack.big .textarea-control {
-  min-height: 120px;
+  min-height: 100px;
+}
+
+/* 消費日與基金別開關並排 */
+.date-fund-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+.fund-toggle {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: var(--tab-idle);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 3px;
+}
+
+.fund-toggle-btn {
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 4px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.02rem;
+  font-weight: 800;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: center;
+}
+
+.fund-toggle-btn.active {
+  background: var(--accent);
+  color: #ffffff;
 }
 
 .input-control:focus,
@@ -385,13 +422,13 @@ body {
 
 .choice-btn {
   width: 100%;
-  min-height: 56px;
-  padding: 10px 6px;
+  min-height: 38px;
+  padding: 6px 4px;
   border: 2px solid #aab4c0;
-  border-radius: 12px;
+  border-radius: 10px;
   background: #ffffff;
   color: var(--text);
-  font-size: 1.25rem;
+  font-size: 1.08rem;
   font-weight: 800;
   font-family: inherit;
   cursor: pointer;
@@ -771,6 +808,60 @@ body {
 }
 
 /* 規章 */
+.rule-cards-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rule-card {
+  border: 1.5px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 12px;
+  background: #ffffff;
+}
+
+.rule-card-title {
+  margin: 0 0 6px;
+  font-size: 1.15rem;
+  font-weight: 900;
+  color: var(--accent);
+}
+
+.rule-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid #eef0f3;
+}
+
+.rule-item.first {
+  border-top: none;
+  padding-top: 2px;
+}
+
+.rule-item-text {
+  flex: 1;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.rule-deprecate-btn {
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  color: var(--danger);
+  font-size: 0.88rem;
+  font-weight: 700;
+  font-family: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
 .rule-block {
   padding: 8px 0;
   border-bottom: 1px solid var(--line);
@@ -806,11 +897,11 @@ body {
 
 .bottom-tab {
   flex: 1;
-  padding: 18px 4px;
+  padding: 11px 4px;
   border: none;
   background: var(--tab-idle);
   color: var(--muted);
-  font-size: 1.25rem;
+  font-size: 1.12rem;
   font-weight: 800;
   font-family: inherit;
   cursor: pointer;
