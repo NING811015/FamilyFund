@@ -755,7 +755,6 @@
   function renderUnboundView(whoamiData) {
     appRoot.classList.add('hidden');
     unboundEl.classList.remove('hidden');
-    const gid = window.LiffAuth.getGroupId() || '（非從群組開啟）';
     unboundEl.innerHTML =
       '<h1 class="page-title">首次使用設定提示</h1>' +
       '<p class="sub-text">您的 LINE 帳號尚未設定於家庭 4 人白名單中，請將以下 ID 交給管理員填入 GAS 指令碼屬性。</p>' +
@@ -763,20 +762,11 @@
       '<label class="field-label">您的 LINE userId</label>' +
       '<div class="mono-box">' + escapeHtml(whoamiData.userId) + '</div>' +
       '<button type="button" class="btn btn-outline" id="btn-copy-uid">複製 userId</button>' +
-      '</div>' +
-      '<div class="field-group">' +
-      '<label class="field-label">目前群組 groupId</label>' +
-      '<div class="mono-box">' + escapeHtml(gid) + '</div>' +
-      '<button type="button" class="btn btn-outline" id="btn-copy-gid">複製 groupId</button>' +
       '</div>';
 
     document.getElementById('btn-copy-uid').onclick = function () {
       navigator.clipboard && navigator.clipboard.writeText(whoamiData.userId);
       this.textContent = '已複製 userId';
-    };
-    document.getElementById('btn-copy-gid').onclick = function () {
-      navigator.clipboard && navigator.clipboard.writeText(gid);
-      this.textContent = '已複製 groupId';
     };
   }
 
@@ -1788,14 +1778,6 @@
       ad._activeRulesByGroup = activeByGroup;
     }
 
-    const currentGid = window.LiffAuth.getGroupId() || '';
-    const cfgGid = (window.APP_CONFIG && window.APP_CONFIG.FAMILY_GROUP_ID) || '';
-    const gidNeeded = !store.previewMode &&
-      (!cfgGid || cfgGid.indexOf('請填入') !== -1 || (currentGid && currentGid !== cfgGid));
-    const gidHelperHtml = gidNeeded
-      ? '<div class="sub-text" style="text-align:center;"><button type="button" class="link-btn" id="btn-copy-admin-gid">複製目前群組 ID</button></div>'
-      : '';
-
     const bottomTabsHtml =
       '<nav class="bottom-tabs">' +
       ['公基金', '鳥公款'].map(function (ft) {
@@ -1809,23 +1791,9 @@
       '<h1 class="page-title">' + escapeHtml(ad.fund_type) + '管理頁面</h1>' +
       '<div class="top-tabs">' + topTabs + '</div>' +
       bodyHtml +
-      gidHelperHtml +
       bottomTabsHtml;
 
     bindFabBack();
-
-    const copyGidBtn = document.getElementById('btn-copy-admin-gid');
-    if (copyGidBtn) {
-      copyGidBtn.onclick = function () {
-        const gid = window.LiffAuth.getGroupId() || '';
-        if (!gid) {
-          this.textContent = '請從家庭群組開啟以取得群組 ID';
-          return;
-        }
-        navigator.clipboard && navigator.clipboard.writeText(gid);
-        this.textContent = '已複製群組 ID：' + gid;
-      };
-    }
 
     appRoot.querySelectorAll('[data-ad-fund]').forEach(function (btn) {
       btn.onclick = async function () {

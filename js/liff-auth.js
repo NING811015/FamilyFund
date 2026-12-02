@@ -6,6 +6,7 @@ window.LiffAuth = (function () {
     previewMode: false,
     idToken: '',
     userId: '',
+    contextType: '',
     groupId: '',
     isInClient: false,
   };
@@ -54,6 +55,7 @@ window.LiffAuth = (function () {
       state.previewMode = true;
       state.isInClient = true;
       state.userId = 'PREVIEW_USER';
+      state.contextType = 'group';
       state.groupId = 'PREVIEW_GROUP';
       return { blocked: false, previewMode: true, userId: state.userId };
     }
@@ -82,6 +84,7 @@ window.LiffAuth = (function () {
     state.idToken = window.liff.getIDToken() || '';
     state.userId = extractSubFromToken(state.idToken);
     const ctx = window.liff.getContext ? window.liff.getContext() : null;
+    state.contextType = (ctx && ctx.type) ? String(ctx.type) : '';
     state.groupId = (ctx && ctx.groupId) ? String(ctx.groupId) : '';
 
     return {
@@ -140,7 +143,7 @@ window.LiffAuth = (function () {
   }
 
   /**
-   * 僅透過 liff.sendMessages() 發送群組通知（強制核對 groupId === 家庭群組ID）。
+   * 僅透過 liff.sendMessages() 發送群組通知（僅限從群組聊天室 contextType === 'group' 開啟時發送）。
    */
   async function sendGroupMessage(text) {
     const msg = String(text || '').trim();
@@ -150,15 +153,11 @@ window.LiffAuth = (function () {
       return { sent: true, preview: true, text: msg };
     }
 
-    const cfg = window.APP_CONFIG || {};
     if (!state.isInClient || !window.liff || !window.liff.isInClient()) {
       return { sent: false, reason: 'not_in_client' };
     }
-    if (!cfg.FAMILY_GROUP_ID || cfg.FAMILY_GROUP_ID.indexOf('請填入') !== -1) {
-      return { sent: false, reason: 'missing_group_id' };
-    }
-    if (state.groupId !== cfg.FAMILY_GROUP_ID) {
-      return { sent: false, reason: 'group_mismatch' };
+    if (state.contextType !== 'group') {
+      return { sent: false, reason: 'not_group_chat' };
     }
 
     await window.liff.sendMessages([{ type: 'text', text: msg }]);
