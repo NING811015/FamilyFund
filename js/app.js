@@ -216,6 +216,7 @@
       degraded: false,
       warning: '',
       items: [],
+      availableImages: [],
       isSubmitting: false,
     },
     fundDetail: {
@@ -501,10 +502,32 @@
       };
     }
 
+    if (action === 'uploadClaimImages') {
+      const imgs = Array.isArray(payload.images) ? payload.images : [];
+      return {
+        ok: true,
+        uploaded_images: imgs.map(function (im, i) {
+          return {
+            fileId: 'PREVIEW-FILE-' + (i + 1),
+            url: 'https://drive.google.com/file/d/PREVIEW-FILE-' + (i + 1) + '/view',
+            mimeType: (im && im.mimeType) || 'image/jpeg',
+          };
+        }),
+      };
+    }
+
     if (action === 'parseClaim') {
-      const hasImg = payload.images && payload.images.length > 0;
+      const preUp = Array.isArray(payload.uploaded_images) ? payload.uploaded_images : [];
+      const hasImg = (payload.images && payload.images.length > 0) || preUp.length > 0;
+      const allUrls = preUp.length
+        ? preUp.map(function (u) { return u.url; })
+        : (hasImg ? ['https://drive.google.com/'] : []);
       const items = parseLocalTextPreview(payload.text, payload.fund_type, payload.expense_date);
-      if (!hasImg && items && items.length) {
+      if (items && items.length && (!hasImg || payload.skip_ai)) {
+        const mapped = items.map(function (it, idx) {
+          it.receipt_urls = idx === 0 ? allUrls.slice() : [];
+          return it;
+        });
         return {
           ok: true,
           fund_type: payload.fund_type,
@@ -512,7 +535,7 @@
           engine: 'local_zero_token',
           degraded: false,
           warning: '',
-          items: items,
+          items: mapped,
         };
       }
       return {
@@ -529,7 +552,7 @@
           expense_date: payload.expense_date,
           billing_cycle: '',
           note: payload.text || '',
-          receipt_urls: hasImg ? ['https://drive.google.com/'] : [],
+          receipt_urls: allUrls,
         }],
       };
     }
@@ -937,6 +960,7 @@
     store.claimForm.arithmeticError = '';
     store.claimForm.isSubmitting = false;
     store.previewData.items = [];
+    store.previewData.availableImages = [];
     store.previewData.warning = '';
   }
 
@@ -1224,7 +1248,7 @@
       }
     };
 
-    function buildDegradedPreviewData(uploadedImages, reason) {
+    function buildDegradedPreviewData(uploadedImages, availableImages, reason) {
       const fundType = store.claimForm.fund_type;
       const defaultDate = store.claimForm.expense_date;
       const defaultCat = (store.categoriesByFund[fundType] || ['日常雜支'])[0];
@@ -1260,6 +1284,7 @@
         degraded: true,
         warning: reason || 'AI 辨識超過 25 秒或暫時忙碌，單據已安全存檔，請手動填入品項與金額',
         items: items,
+        availableImages: availableImages || [],
         isSubmitting: false,
       };
     }
@@ -1276,6 +1301,7 @@
       if (aiBtnEl) aiBtnEl.disabled = true;
       if (dirBtnEl) dirBtnEl.disabled = true;
       let uploadedImages = [];
+      let availableImages = [];
       try {
         store.flash = null;
         if (store.claimForm.images.length) {
@@ -1288,6 +1314,13 @@
             }),
           });
           uploadedImages = (upRes && upRes.uploaded_images) || [];
+          availableImages = uploadedImages.map(function (u, i) {
+            const localImg = store.claimForm.images[i];
+            return {
+              url: u.url,
+              thumb: (localImg && localImg.dataUrl) || '',
+            };
+          });
         }
 
         const msg = skipAi
@@ -1309,6 +1342,7 @@
           degraded: Boolean(res.degraded),
           warning: res.warning || '',
           items: res.items || [],
+          availableImages: availableImages,
           isSubmitting: false,
         };
         store.view = 'preview';
@@ -1320,7 +1354,7 @@
           const reason = (err && err.code === 'TIMEOUT')
             ? 'AI 辨識超過 25 秒，單據圖片已安全存檔，請手動填入品項與金額'
             : 'AI 服務暫時異常，單據圖片已安全存檔，請手動填入品項與金額';
-          store.previewData = buildDegradedPreviewData(uploadedImages, reason);
+          store.previewData = buildDegradedPreviewData(uploadedImages, availableImages, reason);
           store.view = 'preview';
         } else {
           store.flash = { type: 'error', message: err.message };
@@ -1347,6 +1381,7 @@
       ? renderAlertBox('warning', p.warning)
       : '';
 
+    const availImgs = Array.isArray(p.availableImages) ? p.availableImages : [];
     const blocksHtml = p.items.map(function (it, idx) {
       const mergeBtn = idx > 0
         ? '<button type="button" class="link-btn" data-merge-prev="' + idx + '">與上筆合併</button>'
@@ -1354,7 +1389,32 @@
       const delBtn = p.items.length > 1
         ? '<button type="button" class="link-btn link-danger" data-del-preview="' + idx + '">刪除</button>'
         : '';
-      const imgCount = (it.receipt_urls || []).length;
+      const curUrls = Array.isArray(it.receipt_urls) ? it.receipt_urls : [];
+      const imgCount = curUrls.length;
+
+      let receiptSectionHtml = '';
+      if (availImgs.length > 0) {
+        const pickBtnsHtml = availImgs.map(function (imgObj, imgIdx) {
+          const isSelected = curUrls.indexOf(imgObj.url) !== -1;
+          const thumbHtml = imgObj.thumb
+            ? '<img class="receipt-pick-thumb" src="' + imgObj.thumb + '" alt="圖 ' + (imgIdx + 1) + '" />'
+            : '';
+          return (
+            '<button type="button" class="receipt-pick-btn ' + (isSelected ? 'active' : '') + '" ' +
+            'data-toggle-rec-item="' + idx + '" data-toggle-rec-img="' + imgIdx + '" aria-pressed="' + (isSelected ? 'true' : 'false') + '">' +
+            thumbHtml +
+            '<span class="receipt-pick-label">' + (isSelected ? '✓ ' : '') + '圖 ' + (imgIdx + 1) + '</span>' +
+            '</button>'
+          );
+        }).join('');
+        receiptSectionHtml =
+          '<div class="field-group">' +
+          '<span class="field-label">對應單據（已選 ' + imgCount + ' 張）</span>' +
+          '<div class="receipt-picker">' + pickBtnsHtml + '</div>' +
+          '</div>';
+      } else if (imgCount > 0) {
+        receiptSectionHtml = '<div class="sub-text">已附單據：' + imgCount + ' 張</div>';
+      }
 
       return (
         '<div class="block">' +
@@ -1376,10 +1436,27 @@
         '<input type="text" class="input-control" data-pv-field="billing_cycle" data-pv-idx="' + idx + '" value="' + escapeHtml(it.billing_cycle || '') + '" placeholder="例：2026/11" /></div>' +
         '<div class="field-group"><label class="field-label">備註</label>' +
         '<input type="text" class="input-control" data-pv-field="note" data-pv-idx="' + idx + '" value="' + escapeHtml(it.note || '') + '" /></div>' +
-        (imgCount > 0 ? '<div class="sub-text">已附單據：' + imgCount + ' 張</div>' : '') +
+        receiptSectionHtml +
         '</div>'
       );
     }).join('');
+
+    let unassignedHtml = '';
+    if (availImgs.length > 0) {
+      const assignedSet = {};
+      p.items.forEach(function (it) {
+        (it.receipt_urls || []).forEach(function (u) { assignedSet[u] = true; });
+      });
+      const missingLabels = [];
+      availImgs.forEach(function (imgObj, imgIdx) {
+        if (!assignedSet[imgObj.url]) {
+          missingLabels.push('圖 ' + (imgIdx + 1));
+        }
+      });
+      if (missingLabels.length) {
+        unassignedHtml = '<div class="sub-text receipt-unassigned-hint">提醒：' + escapeHtml(missingLabels.join('、')) + ' 尚未指定給任何品項</div>';
+      }
+    }
 
     const totalSum = p.items.reduce(function (acc, it) { return acc + (Number(it.amount) || 0); }, 0);
 
@@ -1390,6 +1467,7 @@
       '<p class="sub-text">' + escapeHtml(p.fund_type) + '｜請款人：' + escapeHtml(p.requester) + '</p>' +
       warnHtml +
       blocksHtml +
+      unassignedHtml +
       '<div class="sum-line"><span>合計金額</span><span id="preview-total">' + formatMoney(totalSum) + '</span></div>' +
       '<div class="btn-grid-2">' +
       '<button type="button" class="btn btn-outline" id="btn-back-claim">返回修改</button>' +
@@ -1397,6 +1475,35 @@
       '</div>';
 
     bindFabBack();
+
+    appRoot.querySelectorAll('[data-toggle-rec-item]').forEach(function (btn) {
+      btn.onclick = function () {
+        const itemIdx = parseInt(this.getAttribute('data-toggle-rec-item'), 10);
+        const imgIdx = parseInt(this.getAttribute('data-toggle-rec-img'), 10);
+        const targetItem = store.previewData.items[itemIdx];
+        const targetImg = (store.previewData.availableImages || [])[imgIdx];
+        if (!targetItem || !targetImg || !targetImg.url) return;
+        const list = Array.isArray(targetItem.receipt_urls) ? targetItem.receipt_urls.slice() : [];
+        const pos = list.indexOf(targetImg.url);
+        if (pos >= 0) {
+          list.splice(pos, 1);
+        } else {
+          list.push(targetImg.url);
+        }
+        // 依上傳順序排列已選圖片連結
+        const ordered = [];
+        (store.previewData.availableImages || []).forEach(function (imgObj) {
+          if (list.indexOf(imgObj.url) !== -1 && ordered.indexOf(imgObj.url) === -1) {
+            ordered.push(imgObj.url);
+          }
+        });
+        list.forEach(function (u) {
+          if (ordered.indexOf(u) === -1) ordered.push(u);
+        });
+        targetItem.receipt_urls = ordered;
+        render();
+      };
+    });
 
     appRoot.querySelectorAll('[data-pv-field]').forEach(function (el) {
       el.oninput = function () {
@@ -1602,6 +1709,46 @@
     }
   }
 
+  let detailStickyScrollCleanup = null;
+
+  function unbindDetailStickyScroll() {
+    if (detailStickyScrollCleanup) {
+      detailStickyScrollCleanup();
+      detailStickyScrollCleanup = null;
+    }
+  }
+
+  function bindDetailStickyScroll() {
+    unbindDetailStickyScroll();
+    const headerEl = document.getElementById('sticky-detail-header');
+    if (!headerEl) return;
+
+    let isCompact = (window.scrollY || window.pageYOffset || 0) > 56;
+    headerEl.classList.toggle('is-compact', isCompact);
+    let ticking = false;
+
+    function onScroll() {
+      if (ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(function () {
+        ticking = false;
+        const y = window.scrollY || window.pageYOffset || 0;
+        if (!isCompact && y > 56) {
+          isCompact = true;
+          headerEl.classList.add('is-compact');
+        } else if (isCompact && y <= 12) {
+          isCompact = false;
+          headerEl.classList.remove('is-compact');
+        }
+      });
+    }
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    detailStickyScrollCleanup = function () {
+      window.removeEventListener('scroll', onScroll);
+    };
+  }
+
   function renderFundDetail() {
     const fd = store.fundDetail;
     const d = fd.data;
@@ -1670,14 +1817,19 @@
     appRoot.innerHTML =
       renderFabBack() +
       renderFlash() +
+      '<div class="sticky-detail-header" id="sticky-detail-header">' +
+      '<div class="detail-head-top">' +
       '<h1 class="page-title">' + escapeHtml(fd.fund_type) + '收支明細</h1>' +
       '<p class="pending-line">尚待核銷' + (Number(s.pending_count) || 0) + '筆/' + formatMoney(s.pending_amount) + '</p>' +
+      '</div>' +
       '<div class="filter-row">' + filterBtns + '</div>' +
+      '</div>' +
       '<div class="tx-list">' +
       (rowsHtml || renderEmptyState('目前沒有收支紀錄')) +
       '</div>';
 
     bindFabBack();
+    bindDetailStickyScroll();
 
     appRoot.querySelectorAll('[data-tx-filter]').forEach(function (btn) {
       btn.onclick = function () {
@@ -2503,6 +2655,7 @@
   }
 
   function render() {
+    unbindDetailStickyScroll();
     appRoot.classList.toggle('has-fab', store.view !== 'home' && store.view !== 'admin');
     appRoot.classList.toggle('has-bottom-nav', store.view === 'admin');
     if (store.view === 'home') renderHome();

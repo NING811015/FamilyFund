@@ -1,10 +1,10 @@
 /**
  * 家庭共同基金 - 前端 Canvas 圖片序列壓縮模組
- * 規範：長邊 <= 1200px、單張 <= 300KB、最多 5 張；逐張序列化處理避免手機記憶體閃退。
+ * 規範：長邊 <= 960px、單張 <= 150KB、最多 5 張；逐張序列化處理避免手機記憶體閃退。
  */
 window.ImageCompressor = (function () {
-  const MAX_EDGE = 1200;
-  const MAX_BYTES = 300 * 1024;
+  const MAX_EDGE = 960;
+  const MAX_BYTES = 150 * 1024;
   const MAX_COUNT = 5;
 
   function loadImageFromFile(file) {
