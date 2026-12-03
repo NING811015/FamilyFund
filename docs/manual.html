@@ -308,16 +308,134 @@
       margin-top: 12px;
     }
 
+    .toc-all-btn {
+      display: none;
+    }
+
+    .img-lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      background: rgba(15, 23, 42, 0.88);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .img-lightbox.open {
+      display: flex;
+    }
+
+    .img-lightbox img {
+      max-width: 100%;
+      max-height: 92vh;
+      border-radius: 14px;
+      background: #fff;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+    }
+
+    .img-lightbox-tip {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(255, 255, 255, 0.92);
+      color: #0f172a;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 800;
+    }
+
     @media (max-width: 720px) {
+      .container {
+        padding: 10px 10px 44px;
+      }
+      .hero {
+        padding: 16px 16px 14px;
+        border-radius: 16px;
+        margin-bottom: 10px;
+      }
+      .hero h1 {
+        font-size: 1.4rem;
+      }
+      .hero p {
+        font-size: 0.95rem;
+        margin-top: 4px;
+      }
+      .print-btn {
+        display: none;
+      }
+      .toc {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        background: rgba(246, 248, 252, 0.96);
+        backdrop-filter: blur(6px);
+        padding: 8px 2px;
+        margin: 0 -2px 12px;
+        gap: 6px;
+        border-bottom: 1px solid var(--line);
+      }
+      .toc a {
+        padding: 6px 11px;
+        font-size: 0.86rem;
+        border-width: 1.5px;
+      }
+      .toc a.active {
+        background: var(--accent);
+        color: #ffffff;
+        border-color: var(--accent);
+      }
+      .toc a.admin-link.active {
+        background: var(--amber);
+        color: #ffffff;
+        border-color: var(--amber);
+      }
+      .toc-all-btn {
+        display: inline-block;
+      }
       .guide-grid, .mini-pair {
         grid-template-columns: 1fr;
+        gap: 14px;
       }
       .shot-box {
-        max-width: 300px;
+        max-width: 100%;
         margin: 0 auto;
+        padding: 6px;
+      }
+      .shot-box img {
+        max-height: 44vh;
+        width: auto;
+        max-width: 100%;
+        margin: 0 auto;
+        cursor: zoom-in;
+      }
+      .shot-box::after {
+        content: "點擊圖片可放大";
+        display: block;
+        font-size: 0.78rem;
+        color: var(--accent);
+        font-weight: 700;
+        margin-top: 3px;
       }
       .section {
-        padding: 20px 16px;
+        padding: 16px 14px 18px;
+        border-radius: 16px;
+        margin-bottom: 14px;
+      }
+      .section.mobile-hidden {
+        display: none;
+      }
+      .sec-head h2 {
+        font-size: 1.25rem;
+      }
+      .step-item {
+        padding: 11px 12px;
+      }
+      .step-item p {
+        font-size: 0.95rem;
       }
     }
 
@@ -390,6 +508,7 @@
       <a href="#sec-detail">3. 查詢收支明細</a>
       <a href="#sec-admin" class="admin-link">4. 管理員專區（寗・筑）</a>
       <a href="#sec-qa">5. 常見問題</a>
+      <a href="#all" class="toc-all-btn" id="btn-toc-all">全部展開</a>
     </nav>
 
     <!-- 第 1 章 -->
@@ -844,6 +963,14 @@
           el.removeAttribute('contenteditable');
           el.removeAttribute('spellcheck');
         });
+        clone.querySelectorAll('.section.mobile-hidden').forEach(function (el) {
+          el.classList.remove('mobile-hidden');
+        });
+        clone.querySelectorAll('.toc a.active').forEach(function (el) {
+          el.classList.remove('active');
+        });
+        var lb = clone.querySelector('#img-lightbox');
+        if (lb && lb.parentNode) lb.parentNode.removeChild(lb);
         var html = '<!DOCTYPE html>\n' + clone.outerHTML;
         var blob = new Blob([html], { type: 'text/html;charset=utf-8' });
         var url = URL.createObjectURL(blob);
@@ -855,6 +982,65 @@
         document.body.removeChild(a);
         setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
       };
+    })();
+
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var isEdit = params.get('edit') === '1';
+
+      // 圖片點擊放大燈箱
+      var lb = document.createElement('div');
+      lb.id = 'img-lightbox';
+      lb.className = 'img-lightbox';
+      lb.innerHTML = '<img src="" alt="放大預覽" /><div class="img-lightbox-tip">點擊任意處關閉</div>';
+      document.body.appendChild(lb);
+      var lbImg = lb.querySelector('img');
+      lb.onclick = function () { lb.classList.remove('open'); };
+      document.querySelectorAll('.shot-box img').forEach(function (img) {
+        img.onclick = function () {
+          lbImg.src = img.src;
+          lb.classList.add('open');
+        };
+      });
+
+      if (isEdit) return;
+
+      var mq = window.matchMedia('(max-width: 720px)');
+      var tocLinks = Array.from(document.querySelectorAll('.toc a'));
+      var sections = Array.from(document.querySelectorAll('.section'));
+      var activeTarget = '#sec-home';
+
+      function applyMobileTabs() {
+        if (!mq.matches) {
+          sections.forEach(function (s) { s.classList.remove('mobile-hidden'); });
+          tocLinks.forEach(function (a) { a.classList.remove('active'); });
+          return;
+        }
+        sections.forEach(function (s) {
+          var show = activeTarget === '#all' || ('#' + s.id) === activeTarget;
+          s.classList.toggle('mobile-hidden', !show);
+        });
+        tocLinks.forEach(function (a) {
+          a.classList.toggle('active', a.getAttribute('href') === activeTarget);
+        });
+      }
+
+      tocLinks.forEach(function (a) {
+        a.onclick = function (e) {
+          if (!mq.matches) return;
+          e.preventDefault();
+          activeTarget = a.getAttribute('href');
+          applyMobileTabs();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        };
+      });
+
+      if (mq.addEventListener) mq.addEventListener('change', applyMobileTabs);
+      window.addEventListener('beforeprint', function () {
+        sections.forEach(function (s) { s.classList.remove('mobile-hidden'); });
+      });
+      window.addEventListener('afterprint', applyMobileTabs);
+      applyMobileTabs();
     })();
   </script>
 
