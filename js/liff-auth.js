@@ -189,7 +189,7 @@ window.LiffAuth = (function () {
 
     let res;
     if (isRead || isParse) {
-      const timeoutMs = isParse ? 45000 : 25000;
+      const timeoutMs = 25000;
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
       if (controller) {
         fetchOpts.signal = controller.signal;

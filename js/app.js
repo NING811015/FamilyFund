@@ -1224,6 +1224,46 @@
       }
     };
 
+    function buildDegradedPreviewData(uploadedImages, reason) {
+      const fundType = store.claimForm.fund_type;
+      const defaultDate = store.claimForm.expense_date;
+      const defaultCat = (store.categoriesByFund[fundType] || ['日常雜支'])[0];
+      const urls = (uploadedImages || []).map(function (u) { return u.url; }).filter(Boolean);
+      const rawText = store.claimForm.text.trim();
+      let items = null;
+      if (rawText) {
+        try {
+          const localItems = parseLocalTextPreview(rawText, fundType, defaultDate);
+          if (localItems && localItems.length) {
+            items = localItems.map(function (it, idx) {
+              it.receipt_urls = idx === 0 ? urls.slice() : [];
+              return it;
+            });
+          }
+        } catch (ignoreErr) {}
+      }
+      if (!items) {
+        items = [{
+          item_name: '',
+          category: defaultCat,
+          amount: '',
+          expense_date: defaultDate,
+          billing_cycle: '',
+          note: rawText,
+          receipt_urls: urls,
+        }];
+      }
+      return {
+        fund_type: fundType,
+        requester: store.claimForm.requester,
+        engine: 'degraded_manual',
+        degraded: true,
+        warning: reason || 'AI 辨識超過 25 秒或暫時忙碌，單據已安全存檔，請手動填入品項與金額',
+        items: items,
+        isSubmitting: false,
+      };
+    }
+
     async function runParseClaim(skipAi) {
       if (store.claimForm.isSubmitting) return;
       if (!validateClaimArithmetic()) {
@@ -1235,10 +1275,23 @@
       const dirBtnEl = document.getElementById('btn-direct-claim');
       if (aiBtnEl) aiBtnEl.disabled = true;
       if (dirBtnEl) dirBtnEl.disabled = true;
+      let uploadedImages = [];
       try {
         store.flash = null;
+        if (store.claimForm.images.length) {
+          setLoading(true, '正在上傳單據圖片...');
+          const upRes = await apiCall('uploadClaimImages', {
+            requester: store.claimForm.requester,
+            expense_date: store.claimForm.expense_date,
+            images: store.claimForm.images.map(function (img) {
+              return { mimeType: img.mimeType, dataUrl: img.dataUrl };
+            }),
+          });
+          uploadedImages = (upRes && upRes.uploaded_images) || [];
+        }
+
         const msg = skipAi
-          ? (store.claimForm.images.length ? '正在儲存並整理明細...' : '整理明細中...')
+          ? '整理明細中...'
           : 'AI 辨識中...';
         setLoading(true, msg);
         const res = await apiCall('parseClaim', {
@@ -1247,9 +1300,7 @@
           expense_date: store.claimForm.expense_date,
           text: store.claimForm.text,
           skip_ai: skipAi,
-          images: store.claimForm.images.map(function (img) {
-            return { mimeType: img.mimeType, dataUrl: img.dataUrl };
-          }),
+          uploaded_images: uploadedImages,
         });
         store.previewData = {
           fund_type: res.fund_type,
@@ -1265,6 +1316,12 @@
         if (err && err.code === 'UNAUTHORIZED') {
           clearDashCache(store.user && store.user.userId);
           store.flash = { type: 'error', message: 'LINE 登入憑證已過期，請關閉並從 LINE 群組重新開啟' };
+        } else if (uploadedImages.length && !skipAi) {
+          const reason = (err && err.code === 'TIMEOUT')
+            ? 'AI 辨識超過 25 秒，單據圖片已安全存檔，請手動填入品項與金額'
+            : 'AI 服務暫時異常，單據圖片已安全存檔，請手動填入品項與金額';
+          store.previewData = buildDegradedPreviewData(uploadedImages, reason);
+          store.view = 'preview';
         } else {
           store.flash = { type: 'error', message: err.message };
         }
