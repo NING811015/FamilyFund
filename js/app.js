@@ -1560,7 +1560,7 @@
       const extra = [e.billing_cycle, e.note].filter(Boolean).join('｜');
       const hasRec = e.receipt_urls && e.receipt_urls.length > 0;
       const recIcon = hasRec
-        ? '<button type="button" class="emoji-btn" data-open-rec-tx="' + idx + '" aria-label="檢視單據">🖼️</button>'
+        ? '<button type="button" class="emoji-btn" data-open-rec-tx="' + idx + '" aria-label="檢視單據">🧾</button>'
         : '';
 
       return (
@@ -1924,7 +1924,7 @@
             '</div>' +
             '<div class="tx-bottom">' +
             '<div class="tx-sub">' + escapeHtml(sub) + '</div>' +
-            (hasRec ? '<button type="button" class="emoji-btn" data-ad-rec="' + escapeHtml(it.exp_id) + '" aria-label="檢視單據">🖼️</button>' : '') +
+            (hasRec ? '<button type="button" class="emoji-btn" data-ad-rec="' + escapeHtml(it.exp_id) + '" aria-label="檢視單據">🧾</button>' : '') +
             '</div>' +
             '</div>'
           );
