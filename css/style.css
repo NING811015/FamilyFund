@@ -514,9 +514,42 @@ body {
 
 .detail-head-top {
   display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.detail-head-titles {
+  flex: 1;
+  min-width: 0;
+  display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
+}
+
+.detail-head-titles .page-title {
+  max-width: none;
+}
+
+.detail-back-btn {
+  flex-shrink: 0;
+  min-width: 44px;
+  min-height: 44px;
+  margin-top: -4px;
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 1.7rem;
+  font-weight: 800;
+  line-height: 1;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
 }
 
 .sticky-detail-header.is-compact {
@@ -527,12 +560,22 @@ body {
 }
 
 .sticky-detail-header.is-compact .detail-head-top {
+  align-items: center;
+}
+
+.sticky-detail-header.is-compact .detail-head-titles {
   flex-direction: row;
   flex-wrap: wrap;
   align-items: baseline;
   column-gap: 10px;
   row-gap: 2px;
-  padding-right: 44px;
+}
+
+.sticky-detail-header.is-compact .detail-back-btn {
+  min-width: 36px;
+  min-height: 32px;
+  margin-top: 0;
+  font-size: 1.35rem;
 }
 
 .sticky-detail-header.is-compact .page-title {

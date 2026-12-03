@@ -1815,12 +1815,14 @@
     }).join('');
 
     appRoot.innerHTML =
-      renderFabBack() +
       renderFlash() +
       '<div class="sticky-detail-header" id="sticky-detail-header">' +
       '<div class="detail-head-top">' +
+      '<div class="detail-head-titles">' +
       '<h1 class="page-title">' + escapeHtml(fd.fund_type) + '收支明細</h1>' +
       '<p class="pending-line">尚待核銷' + (Number(s.pending_count) || 0) + '筆/' + formatMoney(s.pending_amount) + '</p>' +
+      '</div>' +
+      '<button type="button" class="detail-back-btn" id="btn-fab-home" aria-label="返回">←</button>' +
       '</div>' +
       '<div class="filter-row">' + filterBtns + '</div>' +
       '</div>' +
