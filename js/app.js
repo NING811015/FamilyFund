@@ -865,10 +865,66 @@
     store.homePetIndex = (store.homePetIndex + 1) % HOME_PET_ROSTER.length;
   }
 
+  let flashTimerId = null;
+  let lastTimedFlashRef = null;
+
+  function clearFlash(skipRender) {
+    if (flashTimerId) {
+      clearTimeout(flashTimerId);
+      flashTimerId = null;
+    }
+    lastTimedFlashRef = null;
+    store.flash = null;
+    const flashEl = document.getElementById('flash-alert');
+    if (flashEl && flashEl.parentNode) {
+      flashEl.parentNode.removeChild(flashEl);
+    }
+    if (!skipRender) {
+      const active = document.activeElement;
+      const isEditing = active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
+      if (!isEditing) {
+        render();
+      }
+    }
+  }
+
+  function bindFlashBehavior() {
+    const flashEl = document.getElementById('flash-alert');
+    if (!flashEl || !store.flash) {
+      if (flashTimerId) {
+        clearTimeout(flashTimerId);
+        flashTimerId = null;
+      }
+      lastTimedFlashRef = null;
+      return;
+    }
+    flashEl.onclick = function () {
+      clearFlash(false);
+    };
+    if (store.flash.type === 'success') {
+      if (store.flash !== lastTimedFlashRef) {
+        if (flashTimerId) {
+          clearTimeout(flashTimerId);
+        }
+        lastTimedFlashRef = store.flash;
+        flashTimerId = setTimeout(function () {
+          clearFlash(false);
+        }, 4000);
+      }
+    } else {
+      if (flashTimerId) {
+        clearTimeout(flashTimerId);
+        flashTimerId = null;
+      }
+      lastTimedFlashRef = null;
+    }
+  }
+
   function bindFabBack() {
     const btn = document.getElementById('btn-fab-home');
     if (btn) {
       btn.onclick = function () {
+        clearFlash(true);
         advanceHomePet();
         store.view = 'home';
         render();
@@ -883,23 +939,29 @@
     return '';
   }
 
-  function renderAlertBox(type, message) {
+  function renderAlertBox(type, message, opts) {
+    const o = opts || {};
     const cls = type === 'error'
       ? 'alert-error'
       : (type === 'warning' ? 'alert-warning' : (type === 'info' ? 'alert-info' : 'alert-success'));
     const petSrc = getPetSrcForAlertType(type);
     const petHtml = petSrc ? '<img src="' + petSrc + '" alt="" class="alert-pet" />' : '';
+    const idAttr = o.id ? ' id="' + escapeHtml(o.id) + '"' : '';
+    const dismCls = o.dismissible ? ' alert-dismissible' : '';
+    const roleAttr = o.dismissible ? ' role="button" title="點擊關閉"' : '';
+    const closeHtml = o.dismissible ? '<span class="alert-close" aria-hidden="true">×</span>' : '';
     return (
-      '<div class="alert ' + cls + ' alert-with-pet">' +
+      '<div' + idAttr + ' class="alert ' + cls + ' alert-with-pet' + dismCls + '"' + roleAttr + '>' +
       petHtml +
       '<div class="alert-msg">' + escapeHtml(message) + '</div>' +
+      closeHtml +
       '</div>'
     );
   }
 
   function renderFlash() {
     if (!store.flash) return '';
-    return renderAlertBox(store.flash.type, store.flash.message);
+    return renderAlertBox(store.flash.type, store.flash.message, { id: 'flash-alert', dismissible: true });
   }
 
   function renderUnboundView(whoamiData) {
@@ -1052,8 +1114,8 @@
       '</div>' +
 
       '<div class="field-group">' +
-      '<span class="field-label">附單據照片</span>' +
-      (f.images.length < 5 ? '<label for="claim-images" class="file-link">＋ 選擇單據照片</label>' : '') +
+      '<span class="field-label">附加單據</span>' +
+      (f.images.length < 5 ? '<label for="claim-images" class="file-link">＋ 選擇照片</label>' : '') +
       '<input type="file" id="claim-images" class="hidden" accept="image/*" multiple />' +
       thumbsHtml +
       '</div>' +
@@ -1302,6 +1364,7 @@
     });
 
     document.getElementById('btn-back-claim').onclick = function () {
+      clearFlash(true);
       store.view = 'claim';
       render();
     };
@@ -1612,12 +1675,12 @@
       '<input type="text" class="input-control" id="mdl-exp-note" value="' + escapeHtml(item.note || '') + '" /></div>' +
       '</div>' +
       '<div class="btn-grid-2">' +
+      '<button type="button" class="btn btn-outline" id="mdl-exp-move">轉移至' + otherFund + '</button>' +
       '<button type="button" class="btn btn-danger" id="mdl-exp-void">作廢此筆</button>' +
-      '<button type="button" class="btn btn-primary" id="mdl-exp-save">儲存調整</button>' +
       '</div>' +
       '<div class="btn-grid-2">' +
-      '<button type="button" class="btn btn-outline" id="mdl-exp-move">轉移至' + otherFund + '</button>' +
       '<button type="button" class="btn btn-outline" id="mdl-exp-cancel">取消</button>' +
+      '<button type="button" class="btn btn-primary" id="mdl-exp-save">儲存調整</button>' +
       '</div>';
 
     openCustomModal(html, function (dlg) {
@@ -1737,7 +1800,6 @@
 
     const html =
       '<h3 class="modal-title">新增規章（' + escapeHtml(ad.fund_type) + '）</h3>' +
-      '<p class="sub-text">金額項目將覆蓋舊版</p>' +
       '<div class="form-stack">' +
       '<div class="field-group">' +
       '<label class="field-label" for="mdl-rul-ref">會議依據</label>' +
@@ -2028,6 +2090,7 @@
       btn.onclick = async function () {
         const ft = this.getAttribute('data-ad-fund');
         if (ft === store.admin.fund_type) return;
+        clearFlash(true);
         store.admin.fund_type = ft;
         await loadAdminFundData(ft);
         render();
@@ -2036,6 +2099,7 @@
 
     appRoot.querySelectorAll('[data-ad-tab]').forEach(function (btn) {
       btn.onclick = function () {
+        clearFlash(true);
         store.admin.tab = this.getAttribute('data-ad-tab');
         render();
       };
@@ -2346,6 +2410,7 @@
     else if (store.view === 'preview') renderPreview();
     else if (store.view === 'fundDetail') renderFundDetail();
     else if (store.view === 'admin') renderAdmin();
+    bindFlashBehavior();
   }
 
   // ==================== 首頁本機快取與應用初始化 ====================

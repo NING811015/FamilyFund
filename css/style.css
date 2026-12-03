@@ -654,6 +654,19 @@ body {
   white-space: pre-line;
 }
 
+.alert-dismissible {
+  cursor: pointer;
+}
+
+.alert-close {
+  font-size: 1.15rem;
+  font-weight: 800;
+  line-height: 1;
+  opacity: 0.55;
+  padding-left: 4px;
+  flex-shrink: 0;
+}
+
 .alert-error {
   background: var(--danger-bg);
   color: #991b1b;
