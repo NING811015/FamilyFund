@@ -17,7 +17,7 @@ window.ImageCompressor = (function () {
       };
       img.onerror = function () {
         URL.revokeObjectURL(url);
-        reject(new Error('無法讀取圖片：' + file.name));
+        reject(new Error('無法讀取：' + file.name));
       };
       img.src = url;
     });
@@ -87,7 +87,7 @@ window.ImageCompressor = (function () {
     const files = Array.prototype.slice.call(fileList || []);
     const remaining = MAX_COUNT - (existingCount || 0);
     if (remaining <= 0) {
-      throw new Error('單次最多只能上傳 ' + MAX_COUNT + ' 張單據照片');
+      throw new Error('單次最多 ' + MAX_COUNT + ' 張單據');
     }
     const selected = files.slice(0, remaining);
     const results = [];

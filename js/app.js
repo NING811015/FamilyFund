@@ -159,10 +159,10 @@
       return;
     }
     openConfirmModal({
-      title: '確認發送群組通知',
-      message: '帳務已寫入完成，是否將以下明細通知發送至目前 LINE 群組？\n\n' + msg,
-      cancelText: '略過通知',
-      confirmText: '確認發送',
+      title: '群組通知',
+      message: '帳務已寫入完成，是否將明細發送至目前 LINE 群組？',
+      cancelText: '略過',
+      confirmText: '發送',
       onConfirm: async function () {
         try {
           const sent = await window.LiffAuth.sendGroupMessage(msg);
@@ -178,9 +178,17 @@
   }
 
   // ==================== 全域狀態 ====================
+  const HOME_PET_ROSTER = [
+    { src: 'assets/pet-kaikai.png', name: '凱凱', side: 'left' },
+    { src: 'assets/pet-aguai.png', name: '阿乖', side: 'right' },
+    { src: 'assets/pet-haohao.png', name: '浩浩', side: 'left' },
+    { src: 'assets/pet-yaya.png', name: '丫丫', side: 'right' },
+  ];
+
   const store = {
     previewMode: false,
     view: 'home', // home | claim | preview | fundDetail | admin
+    homePetIndex: Math.floor(Math.random() * HOME_PET_ROSTER.length),
     user: { member: '寗', isManager: true, userId: 'PREVIEW_USER' },
     summary: {},
     categoriesByFund: {},
@@ -802,7 +810,7 @@
 
     if (hasUnparsed || !entries.length) {
       if (declaredTotal !== null) {
-        const err = new Error('算式驗算失敗：已輸入總額 $' + declaredTotal + '，但有部分明細無法解析金額，請檢查格式與加總');
+        const err = new Error('算式驗算失敗：\n已輸入總額 $' + declaredTotal + '，部分明細無法解析金額，請檢查。');
         err.isArithmeticMismatch = true;
         throw err;
       }
@@ -853,22 +861,45 @@
     return '<button type="button" class="' + cls + '" id="btn-fab-home" aria-label="返回">←</button>';
   }
 
+  function advanceHomePet() {
+    store.homePetIndex = (store.homePetIndex + 1) % HOME_PET_ROSTER.length;
+  }
+
   function bindFabBack() {
     const btn = document.getElementById('btn-fab-home');
     if (btn) {
       btn.onclick = function () {
+        advanceHomePet();
         store.view = 'home';
         render();
       };
     }
   }
 
+  function getPetSrcForAlertType(type) {
+    if (type === 'error' || type === 'warning') return 'assets/pet-yaya.png';
+    if (type === 'success') return 'assets/pet-aguai.png';
+    if (type === 'info') return 'assets/pet-kaikai.png';
+    return '';
+  }
+
+  function renderAlertBox(type, message) {
+    const cls = type === 'error'
+      ? 'alert-error'
+      : (type === 'warning' ? 'alert-warning' : (type === 'info' ? 'alert-info' : 'alert-success'));
+    const petSrc = getPetSrcForAlertType(type);
+    const petHtml = petSrc ? '<img src="' + petSrc + '" alt="" class="alert-pet" />' : '';
+    return (
+      '<div class="alert ' + cls + ' alert-with-pet">' +
+      petHtml +
+      '<div class="alert-msg">' + escapeHtml(message) + '</div>' +
+      '</div>'
+    );
+  }
+
   function renderFlash() {
     if (!store.flash) return '';
-    const cls = store.flash.type === 'error'
-      ? 'alert-error'
-      : (store.flash.type === 'warning' ? 'alert-warning' : 'alert-success');
-    return '<div class="alert ' + cls + '">' + escapeHtml(store.flash.message) + '</div>';
+    return renderAlertBox(store.flash.type, store.flash.message);
   }
 
   function renderUnboundView(whoamiData) {
@@ -876,7 +907,7 @@
     unboundEl.classList.remove('hidden');
     unboundEl.innerHTML =
       '<h1 class="page-title">首次使用設定提示</h1>' +
-      '<p class="sub-text">您的 LINE 帳號尚未設定於家庭 4 人白名單中，請將以下 ID 交給管理員填入 GAS 指令碼屬性。</p>' +
+      '<p class="sub-text">請將 ID 交給管理員以設定白名單。</p>' +
       '<div class="field-group">' +
       '<label class="field-label">您的 LINE userId</label>' +
       '<div class="mono-box">' + escapeHtml(whoamiData.userId) + '</div>' +
@@ -912,6 +943,14 @@
         '</div>'
       : '';
 
+    const pet = HOME_PET_ROSTER[store.homePetIndex % HOME_PET_ROSTER.length];
+    const petStageHtml =
+      '<div class="home-pet-stage is-' + pet.side + '">' +
+      '<button type="button" class="home-pet-btn" id="btn-home-pet" aria-label="站崗小鳥：' + pet.name + '（點擊切換）">' +
+      '<img src="' + pet.src + '" alt="' + pet.name + '" class="home-pet-img" />' +
+      '</button>' +
+      '</div>';
+
     appRoot.innerHTML =
       '<div class="home-screen">' +
       renderFlash() +
@@ -923,7 +962,16 @@
       '<button type="button" class="circle-hero" id="btn-go-claim">請款單</button>' +
       adminHtml +
       '</div>' +
+      petStageHtml +
       '</div>';
+
+    const petBtn = document.getElementById('btn-home-pet');
+    if (petBtn) {
+      petBtn.onclick = function () {
+        advanceHomePet();
+        render();
+      };
+    }
 
     appRoot.querySelectorAll('[data-open-fund]').forEach(function (btn) {
       btn.onclick = function () {
@@ -969,7 +1017,7 @@
       : '';
 
     const errBanner = f.arithmeticError
-      ? '<div class="alert alert-error">' + escapeHtml(f.arithmeticError) + '</div>'
+      ? renderAlertBox('error', f.arithmeticError)
       : '';
 
     const canAi = !f.arithmeticError && !f.isSubmitting && f.images.length > 0;
@@ -998,8 +1046,8 @@
       '</div>' +
 
       '<div class="field-group">' +
-      '<label class="field-label" for="claim-text">直接貼文字明細</label>' +
-      '<textarea id="claim-text" class="textarea-control ' + (f.arithmeticError ? 'input-error' : '') + '" placeholder="例:水費250&#10;舒潔衛生紙6包300">' + escapeHtml(f.text) + '</textarea>' +
+      '<label class="field-label" for="claim-text">簡單打字</label>' +
+      '<textarea id="claim-text" class="textarea-control ' + (f.arithmeticError ? 'input-error' : '') + '" placeholder="水費250&#10;舒潔衛生紙6包300">' + escapeHtml(f.text) + '</textarea>' +
       errBanner +
       '</div>' +
 
@@ -1040,11 +1088,11 @@
       const files = e.target.files;
       if (!files || !files.length) return;
       try {
-        setLoading(true, '正在讀取圖片...');
+        setLoading(true, '讀取圖片中...');
         const res = await window.ImageCompressor.compressFiles(files, store.claimForm.images.length);
         store.claimForm.images = store.claimForm.images.concat(res.compressed);
         if (res.truncated) {
-          store.flash = { type: 'warning', message: '單次最多上傳 5 張，超過部分已略過。' };
+          store.flash = { type: 'warning', message: '最多上傳 5 張單據。' };
         }
       } catch (err) {
         store.flash = { type: 'error', message: err.message };
@@ -1096,8 +1144,8 @@
       try {
         store.flash = null;
         const msg = skipAi
-          ? (store.claimForm.images.length ? '正在存檔照片並整理明細...' : '正在整理明細...')
-          : '正在上傳照片並由 AI 辨識...';
+          ? (store.claimForm.images.length ? '正在儲存並整理明細...' : '整理明細中...')
+          : 'AI 辨識中...';
         setLoading(true, msg);
         const res = await apiCall('parseClaim', {
           fund_type: store.claimForm.fund_type,
@@ -1141,11 +1189,11 @@
   function renderPreview() {
     const p = store.previewData;
     const engineLabel = p.engine === 'local_zero_token'
-      ? '0 Token 本地解析'
-      : (p.engine === 'degraded_manual' ? '手動輸入模式' : 'AI 辨識');
+      ? '本地解析'
+      : (p.engine === 'degraded_manual' ? '手動輸入' : 'AI 辨識');
 
     const warnHtml = p.warning
-      ? '<div class="alert alert-warning">' + escapeHtml(p.warning) + '</div>'
+      ? renderAlertBox('warning', p.warning)
       : '';
 
     const blocksHtml = p.items.map(function (it, idx) {
@@ -1169,15 +1217,15 @@
         '</div>' +
         '<div class="field-group"><label class="field-label">品項名稱</label>' +
         '<input type="text" class="input-control" data-pv-field="item_name" data-pv-idx="' + idx + '" value="' + escapeHtml(it.item_name) + '" /></div>' +
-        '<div class="field-group"><label class="field-label">實付金額</label>' +
+        '<div class="field-group"><label class="field-label">金額</label>' +
         '<input type="number" inputmode="numeric" class="input-control" data-pv-field="amount" data-pv-idx="' + idx + '" value="' + escapeHtml(it.amount) + '" /></div>' +
         '<div class="field-group"><label class="field-label">消費日</label>' +
         '<input type="date" class="input-control" data-pv-field="expense_date" data-pv-idx="' + idx + '" value="' + escapeHtml(it.expense_date) + '" /></div>' +
-        '<div class="field-group"><label class="field-label">計費週期（選填）</label>' +
+        '<div class="field-group"><label class="field-label">計費週期</label>' +
         '<input type="text" class="input-control" data-pv-field="billing_cycle" data-pv-idx="' + idx + '" value="' + escapeHtml(it.billing_cycle || '') + '" placeholder="例：2026/11" /></div>' +
-        '<div class="field-group"><label class="field-label">備註（選填）</label>' +
+        '<div class="field-group"><label class="field-label">備註</label>' +
         '<input type="text" class="input-control" data-pv-field="note" data-pv-idx="' + idx + '" value="' + escapeHtml(it.note || '') + '" /></div>' +
-        (imgCount > 0 ? '<div class="sub-text">已附單據圖片：' + imgCount + ' 張</div>' : '') +
+        (imgCount > 0 ? '<div class="sub-text">已附單據：' + imgCount + ' 張</div>' : '') +
         '</div>'
       );
     }).join('');
@@ -1262,13 +1310,13 @@
       const items = store.previewData.items;
       for (let i = 0; i < items.length; i++) {
         if (!String(items[i].item_name || '').trim()) {
-          store.flash = { type: 'error', message: '第 ' + (i + 1) + ' 筆品項名稱不可空白' };
+          store.flash = { type: 'error', message: '第 ' + (i + 1) + ' 筆名稱空白請修正' };
           render();
           return;
         }
         const amt = Number(items[i].amount);
         if (items[i].amount === '' || isNaN(amt) || Math.round(amt) <= 0) {
-          store.flash = { type: 'error', message: '第 ' + (i + 1) + ' 筆金額必須為大於 0 的整數' };
+          store.flash = { type: 'error', message: '第 ' + (i + 1) + ' 筆金額必須大於 0' };
           render();
           return;
         }
@@ -1279,7 +1327,7 @@
       let pendingNotifyText = '';
       let successFlashMsg = '';
       try {
-        setLoading(true, '正在送出請款...');
+        setLoading(true, '正在送出...');
         const payloadItems = items.map(function (it) {
           return {
             fund_type: p.fund_type,
@@ -1311,6 +1359,7 @@
         store.claimForm.images = [];
         store.claimForm.arithmeticError = '';
         store.flash = { type: 'success', message: successFlashMsg };
+        advanceHomePet();
         store.view = 'home';
       } catch (err) {
         if (err && err.code === 'UNAUTHORIZED') {
@@ -1472,7 +1521,7 @@
       '<p class="pending-line">尚待核銷' + (Number(s.pending_count) || 0) + '筆/' + formatMoney(s.pending_amount) + '</p>' +
       '<div class="filter-row">' + filterBtns + '</div>' +
       '<div class="tx-list">' +
-      (rowsHtml || '<div class="alert alert-info">目前沒有收支紀錄</div>') +
+      (rowsHtml || renderAlertBox('info', '目前沒有收支紀錄')) +
       '</div>';
 
     bindFabBack();
@@ -1579,7 +1628,7 @@
         const numAmt = Number(rawAmt);
         if (rawAmt === '' || isNaN(numAmt) || numAmt < 0) {
           closeModal();
-          store.flash = { type: 'error', message: '實撥金額不可空白，且必須為大於或等於 0 的整數' };
+          store.flash = { type: 'error', message: '金額不可空白，且不得為負數' };
           render();
           return;
         }
@@ -1688,14 +1737,14 @@
 
     const html =
       '<h3 class="modal-title">新增規章（' + escapeHtml(ad.fund_type) + '）</h3>' +
-      '<p class="sub-text">金額覆蓋舊版，用法與其他為補充新增</p>' +
+      '<p class="sub-text">金額項目將覆蓋舊版</p>' +
       '<div class="form-stack">' +
       '<div class="field-group">' +
       '<label class="field-label" for="mdl-rul-ref">會議依據</label>' +
-      '<input type="text" id="mdl-rul-ref" class="input-control" placeholder="例：2026.12.03討論" />' +
+      '<input type="text" id="mdl-rul-ref" class="input-control" placeholder="討論日期" />' +
       '</div>' +
-      fieldBlock('金額', 'mdl-rul-amt', '調整月繳金額時填寫') +
-      fieldBlock('用法', 'mdl-rul-use', '調整支用範圍時填寫') +
+      fieldBlock('金額', 'mdl-rul-amt', '金額有變動時填寫') +
+      fieldBlock('用法', 'mdl-rul-use', '調整支用範圍填寫') +
       fieldBlock('其他', 'mdl-rul-oth', '其他約定') +
       '<div class="inline-row">' +
       '<label class="field-label" for="mdl-rul-eff">生效日</label>' +
@@ -1736,7 +1785,7 @@
 
         closeModal();
         try {
-          setLoading(true, '正在更新規章並覆蓋舊版...');
+          setLoading(true, '正在更新規章...');
           await apiCall('publishRuleRevision', {
             fund_type: ad.fund_type,
             effective_date: effVal,
@@ -1851,7 +1900,7 @@
         : '';
 
       bodyHtml =
-        (groups.length ? groupsHtml : '<div class="alert alert-info">目前沒有待核銷明細</div>') +
+        (groups.length ? groupsHtml : renderAlertBox('info', '目前沒有待核銷明細')) +
         payoutControlsHtml;
     }
 
@@ -2196,7 +2245,7 @@
           store.admin.isSubmitting = true;
           submitBtn.disabled = true;
           try {
-            setLoading(true, '正在寫入入帳紀錄...');
+            setLoading(true, '正在寫入...');
             const res = await apiCall('addIncome', {
               request_id: makeRequestId('INC'),
               items: items,

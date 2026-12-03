@@ -128,6 +128,17 @@ body {
   font-size: 1.1rem;
   font-weight: 700;
   box-shadow: 0 10px 25px rgba(15, 23, 42, 0.2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.loading-pet {
+  height: 108px;
+  width: auto;
+  pointer-events: none;
+  user-select: none;
 }
 
 /* 右上角返回箭頭（純文字，無框） */
@@ -183,7 +194,7 @@ body {
   min-height: calc(100vh - 40px);
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 16px;
 }
 
 .home-balance-grid {
@@ -233,8 +244,8 @@ body {
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  gap: 28px;
-  padding-bottom: 24px;
+  gap: 20px;
+  padding-bottom: 0;
 }
 
 .circle-hero {
@@ -254,6 +265,39 @@ body {
 .circle-wrap {
   position: relative;
   display: inline-flex;
+}
+
+.home-pet-stage {
+  display: flex;
+  align-items: flex-end;
+  min-height: 132px;
+  padding: 0 4px 2px;
+}
+
+.home-pet-stage.is-left {
+  justify-content: flex-start;
+}
+
+.home-pet-stage.is-right {
+  justify-content: flex-end;
+}
+
+.home-pet-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: flex-end;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.home-pet-img {
+  height: 128px;
+  width: auto;
+  display: block;
+  user-select: none;
 }
 
 .circle-secondary {
@@ -589,6 +633,25 @@ body {
   border-radius: 10px;
   font-size: 0.95rem;
   font-weight: 700;
+}
+
+.alert-with-pet {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.alert-pet {
+  height: 58px;
+  width: auto;
+  flex-shrink: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+.alert-msg {
+  flex: 1;
+  white-space: pre-line;
 }
 
 .alert-error {

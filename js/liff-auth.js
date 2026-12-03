@@ -223,7 +223,7 @@ window.LiffAuth = (function () {
         const fetchPromise = fetch(cfg.GAS_WEB_APP_URL, fetchOpts);
         const timeoutPromise = new Promise(function (_, reject) {
           timerId = setTimeout(function () {
-            const wErr = new Error('連線逾時，帳務可能已寫入試算表，請先重新整理確認結果，切勿直接重送');
+            const wErr = new Error('連線逾時，請先重新整理確認結果，勿直接重送');
             wErr.code = 'WRITE_TIMEOUT';
             reject(wErr);
           }, 45000);
