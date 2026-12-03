@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>家庭共同基金｜系統操作手冊</title>
+  <style>
+    :root {
+      --bg: #f6f8fc;
+      --card: #ffffff;
+      --text: #1e293b;
+      --muted: #475569;
+      --line: #dbe3f0;
+      --accent: #0b57d0;
+      --accent-soft: #e8f0fe;
+      --red: #e11d48;
+      --green: #15803d;
+      --amber: #b45309;
+      --amber-bg: #fffbeb;
+      --amber-line: #fde68a;
+    }
+
+    * { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      font-size: 17px;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+      line-height: 1.65;
+    }
+
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 24px 18px 64px;
+    }
+
+    /* 頁首 */
+    .hero {
+      background: linear-gradient(135deg, #0b57d0 0%, #1d4ed8 100%);
+      color: #ffffff;
+      border-radius: 20px;
+      padding: 28px 28px 24px;
+      margin-bottom: 22px;
+      box-shadow: 0 10px 24px rgba(11, 87, 208, 0.16);
+    }
+
+    .hero-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 14px;
+    }
+
+    .hero h1 {
+      margin: 0;
+      font-size: 1.85rem;
+      font-weight: 900;
+      letter-spacing: 0.02em;
+    }
+
+    .hero p {
+      margin: 8px 0 0;
+      font-size: 1.05rem;
+      color: #e0ecff;
+    }
+
+    .print-btn {
+      background: #ffffff;
+      color: var(--accent);
+      border: none;
+      border-radius: 12px;
+      padding: 10px 18px;
+      font-size: 0.98rem;
+      font-weight: 800;
+      font-family: inherit;
+      cursor: pointer;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.12);
+    }
+
+    .print-btn:hover {
+      background: #eff6ff;
+    }
+
+    /* 快速目錄 */
+    .toc {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 24px;
+    }
+
+    .toc a {
+      text-decoration: none;
+      background: #ffffff;
+      color: var(--accent);
+      border: 2px solid #c7d9fb;
+      border-radius: 999px;
+      padding: 8px 16px;
+      font-weight: 800;
+      font-size: 0.95rem;
+    }
+
+    .toc a.admin-link {
+      color: var(--amber);
+      border-color: #fcd34d;
+      background: var(--amber-bg);
+    }
+
+    /* 章節卡片 */
+    .section {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      padding: 26px 26px 28px;
+      margin-bottom: 24px;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+    }
+
+    .sec-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      border-bottom: 2px solid #edf2fa;
+      padding-bottom: 12px;
+      margin-bottom: 20px;
+    }
+
+    .sec-tag {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 900;
+      font-size: 0.85rem;
+      padding: 4px 12px;
+      border-radius: 999px;
+    }
+
+    .sec-tag.admin {
+      background: #fef3c7;
+      color: #92400e;
+    }
+
+    .sec-head h2 {
+      margin: 0;
+      font-size: 1.45rem;
+      font-weight: 900;
+      color: #0f172a;
+    }
+
+    .sub-block {
+      margin-top: 24px;
+      padding-top: 22px;
+      border-top: 2px dashed #e2e8f0;
+    }
+
+    .sub-block h3 {
+      margin: 0 0 14px;
+      font-size: 1.2rem;
+      font-weight: 900;
+      color: #0f172a;
+    }
+
+    /* 兩欄圖文並排 */
+    .guide-grid {
+      display: grid;
+      grid-template-columns: 270px 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+
+    .shot-box {
+      background: #ffffff;
+      border: 2px solid #cbd5e1;
+      border-radius: 18px;
+      padding: 8px;
+      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.07);
+      text-align: center;
+    }
+
+    .shot-box img {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 12px;
+    }
+
+    .shot-cap {
+      margin-top: 6px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    /* 步驟列表 */
+    .step-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .step-item {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 13px 16px;
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+
+    .badge-num {
+      flex-shrink: 0;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: #ffffff;
+      font-weight: 900;
+      font-size: 0.95rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 2px;
+    }
+
+    .badge-num.red { background: var(--red); }
+    .badge-num.green { background: var(--green); }
+
+    .step-item strong {
+      display: block;
+      font-size: 1.05rem;
+      color: #0f172a;
+      margin-bottom: 2px;
+    }
+
+    .step-item p {
+      margin: 0;
+      color: #334155;
+      font-size: 0.96rem;
+    }
+
+    /* 提示框 */
+    .tip-box {
+      margin-top: 16px;
+      background: var(--amber-bg);
+      border: 1.5px solid var(--amber-line);
+      border-radius: 14px;
+      padding: 13px 16px;
+      color: #78350f;
+      font-size: 0.95rem;
+    }
+
+    .tip-box strong {
+      color: #92400e;
+    }
+
+    .mini-pair {
+      display: grid;
+      grid-template-columns: 200px 1fr;
+      gap: 18px;
+      align-items: center;
+      margin-top: 16px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 16px;
+      padding: 14px;
+    }
+
+    /* Q&A */
+    .qa-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .qa-item {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 14px 18px;
+    }
+
+    .qa-q {
+      font-weight: 900;
+      font-size: 1.05rem;
+      color: var(--accent);
+      margin: 0 0 4px;
+    }
+
+    .qa-a {
+      margin: 0;
+      color: #334155;
+      font-size: 0.96rem;
+    }
+
+    .sample-note {
+      text-align: center;
+      font-size: 0.88rem;
+      color: var(--muted);
+      margin-top: 12px;
+    }
+
+    @media (max-width: 720px) {
+      .guide-grid, .mini-pair {
+        grid-template-columns: 1fr;
+      }
+      .shot-box {
+        max-width: 300px;
+        margin: 0 auto;
+      }
+      .section {
+        padding: 20px 16px;
+      }
+    }
+
+    @media print {
+      @page {
+        size: A4;
+        margin: 12mm 12mm 14mm;
+      }
+      body {
+        background: #ffffff;
+        font-size: 13.5px;
+      }
+      .container {
+        max-width: 100%;
+        padding: 0;
+      }
+      .print-btn, .toc {
+        display: none !important;
+      }
+      .hero {
+        padding: 16px 20px;
+        margin-bottom: 14px;
+        box-shadow: none;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .section {
+        box-shadow: none;
+        border: 1px solid #cbd5e1;
+        padding: 16px 18px;
+        margin-bottom: 14px;
+        break-inside: avoid-page;
+      }
+      .sub-block {
+        break-inside: avoid-page;
+      }
+      .guide-grid {
+        grid-template-columns: 205px 1fr;
+        gap: 16px;
+      }
+      .mini-pair {
+        grid-template-columns: 150px 1fr;
+        break-inside: avoid-page;
+      }
+      .shot-box {
+        box-shadow: none;
+      }
+      .badge-num, .sec-tag, .tip-box {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="hero">
+      <div class="hero-top">
+        <div>
+          <h1>家庭共同基金｜系統操作手冊</h1>
+          <p>適用對象：爸、媽、寗、筑（LINE 家庭群組專用）</p>
+        </div>
+        <button type="button" class="print-btn" onclick="window.print()">列印 / 另存 PDF</button>
+      </div>
+    </header>
+
+    <nav class="toc" aria-label="章節目錄">
+      <a href="#sec-home">1. 開啟與首頁</a>
+      <a href="#sec-claim">2. 我要請款</a>
+      <a href="#sec-detail">3. 查詢收支明細</a>
+      <a href="#sec-admin" class="admin-link">4. 管理員專區（寗・筑）</a>
+      <a href="#sec-qa">5. 常見問題</a>
+    </nav>
+
+    <!-- 第 1 章 -->
+    <section class="section" id="sec-home">
+      <div class="sec-head">
+        <span class="sec-tag">全員適用</span>
+        <h2>1. 如何開啟系統 ＆ 看懂首頁</h2>
+      </div>
+
+      <div class="guide-grid">
+        <div class="shot-box">
+          <img src="images/01-home.png" alt="系統首頁畫面" />
+          <div class="shot-cap">首頁畫面（金額為範例）</div>
+        </div>
+
+        <div class="step-list">
+          <div class="step-item">
+            <span class="badge-num">1</span>
+            <div>
+              <strong>公基金 ＆ 鳥公款結餘卡片</strong>
+              <p>顯示目前剩餘金額（計算方式：累計總收入 − 已撥款支出；還沒撥款的待核銷金額不會先扣）。點擊任一張卡片，就能查看完整收支明細。</p>
+            </div>
+          </div>
+          <div class="step-item">
+            <span class="badge-num red">2</span>
+            <div>
+              <strong>藍色大圓「請款單」</strong>
+              <p>幫家裡代墊水電費、買日用品或鳥用品時，點這裡填寫請款。</p>
+            </div>
+          </div>
+          <div class="step-item">
+            <span class="badge-num red">3</span>
+            <div>
+              <strong>「管理頁面」（僅 寗・筑 顯示）</strong>
+              <p>管理員核銷撥款、登記每月入帳與更新規章的入口；右上角出現紅點「<b>!</b>」代表有尚未核銷的請款單。</p>
+            </div>
+          </div>
+          <div class="step-item">
+            <span class="badge-num green">4</span>
+            <div>
+              <strong>左下角站崗小鳥</strong>
+              <p>點擊凱凱、阿乖、浩浩、丫丫可切換不同小鳥站崗。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="mini-pair">
+        <div class="shot-box">
+          <img src="images/10-external-blocker.png" alt="外部瀏覽器封鎖畫面" />
+        </div>
+        <div>
+          <h3 style="margin:0 0 6px;font-size:1.1rem;">⚠️ 請務必從 LINE 家庭群組開啟</h3>
+          <p style="margin:0;color:#334155;">為保護家庭帳務隱私，本系統限定在 <strong>LINE App 內部</strong>開啟。請回到 LINE 家庭群組，從頂部公告點開連結；若誤用手機瀏覽器（Safari／Chrome）開啟，會顯示如左圖的封鎖提示。</p>
+          <p style="margin:8px 0 0;color:#475569;font-size:0.92rem;">※ 首次使用若畫面顯示「首次使用設定提示」，請按「複製 userId」傳給管理員（寗或筑）加入白名單即可使用。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 第 2 章 -->
+    <section class="section" id="sec-claim">
+      <div class="sec-head">
+        <span class="sec-tag">全員適用</span>
+        <h2>2. 三步驟完成請款</h2>
+      </div>
+
+      <div class="guide-grid">
+        <div class="shot-box">
+          <img src="images/02-claim-form.png" alt="請款單填寫畫面" />
+          <div class="shot-cap">步驟一：填寫請款單</div>
+        </div>
+
+        <div class="step-list">
+          <div class="step-item">
+            <span class="badge-num red">1</span>
+            <div>
+              <strong>消費日*</strong>
+              <p>預設為今天，若補登前幾天的消費，可點選日期修改。</p>
+            </div>
+          </div>
+          <div class="step-item">
+            <span class="badge-num red">2</span>
+            <div>
+              <strong>基金別*（公基金 ／ 鳥公款）</strong>
+              <p>家用雜支、水電選「公基金」；居家清潔、鳥食醫療玩具等選「鳥公款」。</p>
+            </div>
+          </div>
+          <div class="step-item">
+            <span class="badge-num red">3</span>
+            <div>
+              <strong>請款人*（爸 ／ 媽 ／ 寗 ／ 筑）</strong>
+              <p>系統會自動選中您本人；若幫長輩或家人代填，可改選實際墊錢的人。</p>
+            </div>
+          </div>
+          <div class="step-item">
+            <span class="badge-num">4</span>
+            <div>
+              <strong>簡單打字（純文字請款）</strong>
+              <p>一行寫一筆，例如「<code>水費250</code>」、「<code>舒潔衛生紙6包300</code>」，也可用 <code>+</code> 接續寫或最後加一行 <code>= 550</code>。若加總不符會紅框提醒並鎖住送出鈕，防止打錯錢。</p>
+            </div>
+          </div>
+          <div class="step-item">
+            <span class="badge-num">5</span>
+            <div>
+              <strong>＋ 選擇照片（選填，最多 5 張）</strong>
+              <p>可附上發票、水電單或網購截圖，系統會自動壓縮圖片，不用擔心檔案太大。</p>
+            </div>
+          </div>
+          <div class="step-item">
+            <span class="badge-num green">6</span>
+            <div>
+              <strong>選擇下一步</strong>
+              <p><strong>有傳照片</strong>請點左邊「<b>AI 辨識圖片</b>」（自動讀取品項、金額，並將民國年轉成西元年）；<strong>只打字</strong>請點右邊「<b>明細核對</b>」。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sub-block">
+        <h3>步驟二：檢查「請款確認」並送出</h3>
+        <div class="guide-grid">
+          <div class="shot-box">
+            <img src="images/03-claim-preview.png" alt="請款確認畫面" />
+            <div class="shot-cap">步驟二：請款確認</div>
+          </div>
+
+          <div class="step-list">
+            <div class="step-item">
+              <span class="badge-num">1</span>
+              <div>
+                <strong>拆單 ／ 合併 ／ 刪除</strong>
+                <p>若同一張單要拆開報帳，點「拆成兩筆」；若同一張帳單被拆成兩筆，點第 2 筆的「與上筆合併」；不要的項目點「刪除」。</p>
+              </div>
+            </div>
+            <div class="step-item">
+              <span class="badge-num red">2</span>
+              <div>
+                <strong>檢查並修改品項與金額</strong>
+                <p>可逐一確認或修改「品項*」、「金額*」、「消費日*」、「計費週期（例：2026/11）」與「備註」。</p>
+              </div>
+            </div>
+            <div class="step-item">
+              <span class="badge-num green">3</span>
+              <div>
+                <strong>確認送出 ＆ LINE 群組通知</strong>
+                <p>核對「合計金額」無誤後點「<b>確認送出</b>」（想重改可點「返回修改」）。從家庭群組開啟時，系統會詢問是否發送群組通知，點「<b>發送</b>」即自動張貼請款明細到群組。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 第 3 章 -->
+    <section class="section" id="sec-detail">
+      <div class="sec-head">
+        <span class="sec-tag">全員適用</span>
+        <h2>3. 查詢收支明細與單據圖片</h2>
+      </div>
+
+      <div class="guide-grid">
+        <div class="shot-box">
+          <img src="images/04-fund-detail.png" alt="基金收支明細畫面" />
+          <div class="shot-cap">基金收支明細</div>
+        </div>
+
+        <div class="step-list">
+          <div class="step-item">
+            <span class="badge-num red">1</span>
+            <div>
+              <strong>查看「尚待核銷」統計</strong>
+              <p>頁面最上方會顯示目前尚未核銷撥款的總筆數與總金額。</p>
+            </div>
+          </div>
+          <div class="step-item">
+            <span class="badge-num">2</span>
+            <div>
+              <strong>篩選「全部 ／ 支出 ／ 收入」</strong>
+              <p>點選上方三個按鈕，可快速切換只看支出花費，或只看每月固定入帳紀錄。</p>
+            </div>
+          </div>
+          <div class="step-item">
+            <span class="badge-num green">3</span>
+            <div>
+              <strong>點擊 🧾 開啟單據原圖</strong>
+              <p>該筆紀錄若有附照片，右側會出現 🧾 圖示，點擊即可檢視單據（若有多張會跳出清單逐張開啟）。</p>
+            </div>
+          </div>
+          <div class="step-item">
+            <span class="badge-num">4</span>
+            <div>
+              <strong>右上角「←」返回首頁</strong>
+              <p>隨時點擊右上角藍色箭頭即可回到首頁。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 第 4 章 -->
+    <section class="section" id="sec-admin">
+      <div class="sec-head">
+        <span class="sec-tag admin">管理員專用（寗・筑）</span>
+        <h2>4. 管理頁面：核銷、入帳與規章維護</h2>
+      </div>
+
+      <h3 style="margin:0 0 14px;font-size:1.18rem;">4-1 待核銷清單與批次撥款</h3>
+      <div class="guide-grid">
+        <div class="shot-box">
+          <img src="images/05-admin-pending.png" alt="管理頁面待核銷畫面" />
+          <div class="shot-cap">待核銷清單</div>
+        </div>
+
+        <div class="step-list">
+          <div class="step-item">
+            <span class="badge-num">1</span>
+            <div>
+              <strong>頂部分頁切換</strong>
+              <p>可在「待核銷」、「入帳記錄」、「規章維護」三大功能間切換。</p>
+            </div>
+          </div>
+          <div class="step-item">
+            <span class="badge-num red">2</span>
+            <div>
+              <strong>依請款人勾選核銷項目</strong>
+              <p>點請款人名稱可全選該成員所有待核銷項目，也可單筆勾選。</p>
+            </div>
+          </div>
+          <div class="step-item">
+            <span class="badge-num">3</span>
+            <div>
+              <strong>點 ✏️ 調整明細 ／ 🧾 看單據</strong>
+              <p>撥款前若需改金額、類別、轉移基金或作廢，請點右側 ✏️（詳見下方 4-2）。</p>
+            </div>
+          </div>
+          <div class="step-item">
+            <span class="badge-num green">4</span>
+            <div>
+              <strong>選擇撥款日 ➔ 按「確認撥款」</strong>
+              <p>確認金額後點綠色「確認撥款」鈕，系統自動產生撥款批次紀錄並詢問是否將明細通知發送到 LINE 群組。若勾選項目含「公款互轉」類別，會多出「同步於另一基金新增等額收入」的防呆勾選框。</p>
+            </div>
+          </div>
+          <div class="step-item">
+            <span class="badge-num">5</span>
+            <div>
+              <strong>底部切換「公基金 ／ 鳥公款」</strong>
+              <p>隨時在底部切換要管理的帳本，點右上角「←」回首頁。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sub-block">
+        <h3>4-2 調整明細、跨基金轉移與作廢</h3>
+        <div class="guide-grid">
+          <div class="shot-box">
+            <img src="images/06-admin-edit-modal.png" alt="調整明細彈窗" />
+            <div class="shot-cap">調整明細彈窗</div>
+          </div>
+
+          <div class="step-list">
+            <div class="step-item">
+              <span class="badge-num">1</span>
+              <div>
+                <strong>修改類別或實撥金額</strong>
+                <p>若變更類別，系統會自動學習並擴充關鍵字庫；若折減「實撥金額」，原請款金額會自動保留於試算表供日後查核。</p>
+              </div>
+            </div>
+            <div class="step-item">
+              <span class="badge-num red">2</span>
+              <div>
+                <strong>選錯基金一鍵轉移</strong>
+                <p>請款人若不小心把鳥公款填成公基金（或相反），點「<b>轉移至鳥公款／公基金</b>」即可直接搬移至另一帳本的待核銷清單。</p>
+              </div>
+            </div>
+            <div class="step-item">
+              <span class="badge-num red">3</span>
+              <div>
+                <strong>作廢此筆</strong>
+                <p>重複提交或誤填作廢時使用，確認作廢後無法復原。</p>
+              </div>
+            </div>
+            <div class="step-item">
+              <span class="badge-num green">4</span>
+              <div>
+                <strong>儲存調整</strong>
+                <p>修改品項、類別、實撥金額、計費週期或備註後，點「<b>儲存調整</b>」生效。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sub-block">
+        <h3>4-3 每月固定入帳記錄</h3>
+        <div class="guide-grid">
+          <div class="shot-box">
+            <img src="images/07-admin-income.png" alt="入帳記錄畫面" />
+            <div class="shot-cap">入帳記錄分頁</div>
+          </div>
+
+          <div class="step-list">
+            <div class="step-item">
+              <span class="badge-num">1</span>
+              <div>
+                <strong>選擇入帳月份</strong>
+                <p>預設為當月（如 2026 年 12 月），可依實際收款月份調整。</p>
+              </div>
+            </div>
+            <div class="step-item">
+              <span class="badge-num red">2</span>
+              <div>
+                <strong>勾選已繳成員 ＆ 確認金額</strong>
+                <p>系統自動帶入預設月繳額：<b>公基金</b>每人 <b>$2,500</b>；<b>鳥公款</b>為爸 <b>$1,000</b>、媽 <b>$1,000</b>、寗 <b>$1,000</b>、筑 <b>$3,000</b>。未繳者可取消勾選，有增減也可直接改數字。</p>
+              </div>
+            </div>
+            <div class="step-item">
+              <span class="badge-num green">3</span>
+              <div>
+                <strong>確認入帳（含重複入帳防呆）</strong>
+                <p>點「<b>確認入帳</b>」寫入試算表；若該月份該成員已有「每月固定」有效入帳紀錄，會跳出「重複入帳提醒」確認視窗。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sub-block">
+        <h3>4-4 規章維護與歷史沿革</h3>
+        <div class="guide-grid">
+          <div class="shot-box">
+            <img src="images/08-admin-rules.png" alt="規章維護畫面" />
+            <div class="shot-cap">規章維護分頁</div>
+          </div>
+
+          <div class="step-list">
+            <div class="step-item">
+              <span class="badge-num red">1</span>
+              <div>
+                <strong>將舊規章設為失效／廢止</strong>
+                <p>檢視現行「金額」、「用法」、「其他」約定；點右側紅色「<b>失效</b>」（或排程規章的「廢止」）即可移入下方歷史紀錄。</p>
+              </div>
+            </div>
+            <div class="step-item">
+              <span class="badge-num">2</span>
+              <div>
+                <strong>新增或更新規章</strong>
+                <p>點「<b>新增規章</b>」開啟編輯窗，可填寫會議依據（討論日期）、點「帶入現行」修改條文，並設定生效日（未來日期會先列為「已排程規章」）。</p>
+              </div>
+            </div>
+            <div class="step-item">
+              <span class="badge-num green">3</span>
+              <div>
+                <strong>展開查看歷史規章</strong>
+                <p>點擊「歷史規章」可展開查閱過去已廢止／失效的規章沿革。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mini-pair">
+          <div class="shot-box">
+            <img src="images/09-admin-new-rule-modal.png" alt="新增規章彈窗" />
+          </div>
+          <div>
+            <h3 style="margin:0 0 6px;font-size:1.05rem;">新增規章彈窗說明</h3>
+            <p style="margin:0;color:#334155;"><b>① 帶入現行</b>：不必重打整段，直接把現行約定帶入編輯框微調即可。<br><b>② 生效日</b>：設定今天或過去日期會立即生效（月繳金額類會自動將舊條文標為已廢止）；設定未來日期則先進入「已排程規章」。<br><b>③ 更新規章</b>：至少填寫一項（金額／用法／其他）即可儲存。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 第 5 章 -->
+    <section class="section" id="sec-qa">
+      <div class="sec-head">
+        <span class="sec-tag">全員適用</span>
+        <h2>5. 常見問題速查</h2>
+      </div>
+
+      <div class="qa-list">
+        <div class="qa-item">
+          <p class="qa-q">Q1：點開連結看到「無法在外部瀏覽器開啟」怎麼辦？</p>
+          <p class="qa-a">請關閉該瀏覽器分頁，回到 <strong>LINE 家庭群組</strong>，從群組頂部公告重新點開即可。</p>
+        </div>
+        <div class="qa-item">
+          <p class="qa-q">Q2：拍照上傳後「AI 辨識圖片」等太久或沒辨識出來怎麼辦？</p>
+          <p class="qa-a">不用重傳照片！只要逾時或無法辨識，系統仍會保留已上傳的單據照片，並自動切換為手動輸入框，您只要補填品項名稱與金額再送出即可。</p>
+        </div>
+        <div class="qa-item">
+          <p class="qa-q">Q3：請款送出後才發現金額打錯、或選錯基金別怎麼辦？</p>
+          <p class="qa-a">一般成員送出後無法自行修改，請在 LINE 群組通知管理員（寗或筑），由管理員到「管理頁面 ➔ 待核銷 ➔ 點 ✏️」協助修改金額、轉移至另一基金或作廢重填。</p>
+        </div>
+        <div class="qa-item">
+          <p class="qa-q">Q4：畫面顯示「LINE 登入憑證已過期」怎麼辦？</p>
+          <p class="qa-a">關閉目前的 LIFF 視窗，再重新從 LINE 家庭群組頂部公告點開，系統會自動重新取得有效憑證。</p>
+        </div>
+      </div>
+
+      <p class="sample-note">※ 本手冊內附系統畫面為操作範例，實際結餘與收支數字以 LINE 家庭群組內開啟之即時帳務為準。</p>
+    </section>
+  </div>
+</body>
+</html>
