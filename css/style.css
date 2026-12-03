@@ -167,11 +167,12 @@ body {
 /* 標題與文字 */
 .page-title {
   margin: 0;
-  padding-right: 48px;
+  padding: 0 48px 0 10px;
+  border-left: 5px solid var(--accent);
   font-size: 1.55rem;
   font-weight: 900;
+  line-height: 1.25;
   color: var(--text);
-  background: linear-gradient(var(--accent), var(--accent)) left bottom / 44px 3px no-repeat;
 }
 
 .section-title {
@@ -254,7 +255,7 @@ body {
   justify-content: center;
   align-items: center;
   gap: 20px;
-  padding-bottom: 0;
+  padding: 28px 0 0;
 }
 
 .circle-hero {
@@ -279,7 +280,8 @@ body {
 .home-pet-stage {
   display: flex;
   align-items: flex-end;
-  min-height: 132px;
+  min-height: 112px;
+  margin-top: -12px;
   padding: 0 4px 2px;
 }
 
@@ -442,14 +444,15 @@ body {
 }
 
 .fund-toggle-btn.active {
-  background: var(--accent);
-  color: #ffffff;
+  background: #dbeafe;
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px #93c5fd;
 }
 
 .input-control:focus,
 .select-control:focus,
 .textarea-control:focus {
-  outline: 2px solid var(--accent);
+  outline: 2px solid #60a5fa;
 }
 
 .input-error {
@@ -486,9 +489,9 @@ body {
 }
 
 .choice-btn.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #ffffff;
+  background: #dbeafe;
+  border-color: #60a5fa;
+  color: var(--accent);
 }
 
 /* 明細篩選器（單獨存在） */
@@ -512,8 +515,9 @@ body {
 }
 
 .filter-btn.active {
-  background: var(--accent);
-  color: #ffffff;
+  background: #dbeafe;
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px #93c5fd;
 }
 
 /* 按鈕 */
@@ -819,8 +823,8 @@ body {
 }
 
 .top-tab.active {
-  color: var(--accent);
-  border-bottom-color: var(--accent);
+  color: #0284c7;
+  border-bottom-color: #60a5fa;
   font-weight: 900;
 }
 
@@ -846,7 +850,7 @@ body {
   min-height: 20px;
   margin: 0;
   flex-shrink: 0;
-  accent-color: var(--accent);
+  accent-color: #0ea5e9;
   cursor: pointer;
 }
 
@@ -1002,8 +1006,8 @@ body {
 }
 
 .bottom-tab.active {
-  background: var(--accent);
-  color: #ffffff;
+  background: #dbeafe;
+  color: var(--accent);
 }
 
 /* 自製彈窗 */
