@@ -6,7 +6,15 @@
   const blockerEl = document.getElementById('external-blocker');
   const unboundEl = document.getElementById('unbound-view');
   const loadingEl = document.getElementById('loading-overlay');
+  const loadingPetImgEl = document.getElementById('loading-pet-img');
   const loadingTextEl = document.getElementById('loading-text');
+  const HOME_PET_ROSTER = [
+    { src: 'assets/pet-kaikai.png', name: '凱凱', side: 'left' },
+    { src: 'assets/pet-aguai.png', name: '阿乖', side: 'right' },
+    { src: 'assets/pet-haohao.png', name: '浩浩', side: 'left' },
+    { src: 'assets/pet-yaya.png', name: '丫丫', side: 'right' },
+  ];
+  let loadingPetIndex = Math.floor(Math.random() * HOME_PET_ROSTER.length);
   const previewBannerEl = document.getElementById('preview-banner');
   const modalRoot = document.getElementById('modal-root');
 
@@ -58,6 +66,12 @@
   }
 
   function setLoading(show, text) {
+    if (show && loadingEl.classList.contains('hidden')) {
+      loadingPetIndex = (loadingPetIndex + 1) % HOME_PET_ROSTER.length;
+      if (loadingPetImgEl) {
+        loadingPetImgEl.src = HOME_PET_ROSTER[loadingPetIndex].src;
+      }
+    }
     loadingTextEl.textContent = text || '處理中，請稍候...';
     loadingEl.classList.toggle('hidden', !show);
   }
@@ -178,13 +192,6 @@
   }
 
   // ==================== 全域狀態 ====================
-  const HOME_PET_ROSTER = [
-    { src: 'assets/pet-kaikai.png', name: '凱凱', side: 'left' },
-    { src: 'assets/pet-aguai.png', name: '阿乖', side: 'right' },
-    { src: 'assets/pet-haohao.png', name: '浩浩', side: 'left' },
-    { src: 'assets/pet-yaya.png', name: '丫丫', side: 'right' },
-  ];
-
   const store = {
     previewMode: false,
     view: 'home', // home | claim | preview | fundDetail | admin
@@ -569,6 +576,7 @@
             const allowed = mockDb.categories_by_fund[cur.fund_type] || [];
             if (allowed.indexOf(cur.category) === -1) cur.category = allowed[0];
           }
+          if (payload.new_item_name) cur.item_name = payload.new_item_name;
           if (payload.new_category) cur.category = payload.new_category;
           if (payload.new_amount !== undefined && Number(payload.new_amount) !== cur.amount) {
             if (cur.original_amount === null) cur.original_amount = cur.amount;
@@ -920,11 +928,26 @@
     }
   }
 
+  function resetClaimForm() {
+    store.claimForm.fund_type = '公基金';
+    store.claimForm.requester = (store.user && store.user.member) || '爸';
+    store.claimForm.expense_date = getTodayTaiwan();
+    store.claimForm.text = '';
+    store.claimForm.images = [];
+    store.claimForm.arithmeticError = '';
+    store.claimForm.isSubmitting = false;
+    store.previewData.items = [];
+    store.previewData.warning = '';
+  }
+
   function bindFabBack() {
     const btn = document.getElementById('btn-fab-home');
     if (btn) {
       btn.onclick = function () {
         clearFlash(true);
+        if (store.view === 'claim' || store.view === 'preview') {
+          resetClaimForm();
+        }
         advanceHomePet();
         store.view = 'home';
         render();
@@ -962,6 +985,15 @@
   function renderFlash() {
     if (!store.flash) return '';
     return renderAlertBox(store.flash.type, store.flash.message, { id: 'flash-alert', dismissible: true });
+  }
+
+  function renderEmptyState(message) {
+    return (
+      '<div class="empty-state">' +
+      '<img src="assets/pet-kaikai.png" alt="" class="alert-pet" />' +
+      '<div class="empty-state-msg">' + escapeHtml(message) + '</div>' +
+      '</div>'
+    );
   }
 
   function renderUnboundView(whoamiData) {
@@ -1122,7 +1154,7 @@
 
       '<div class="btn-grid-2">' +
       '<button type="button" class="btn btn-outline" id="btn-ai-parse" ' + (canAi ? '' : 'disabled') + '>AI 辨識圖片</button>' +
-      '<button type="button" class="btn btn-primary" id="btn-direct-claim" ' + (canDirect ? '' : 'disabled') + '>確認請款</button>' +
+      '<button type="button" class="btn btn-primary" id="btn-direct-claim" ' + (canDirect ? '' : 'disabled') + '>明細核對</button>' +
       '</div>' +
       '</div>';
 
@@ -1260,10 +1292,10 @@
 
     const blocksHtml = p.items.map(function (it, idx) {
       const mergeBtn = idx > 0
-        ? '<button type="button" class="btn btn-outline btn-compact" data-merge-prev="' + idx + '">與上筆合併</button>'
+        ? '<button type="button" class="link-btn" data-merge-prev="' + idx + '">與上筆合併</button>'
         : '';
       const delBtn = p.items.length > 1
-        ? '<button type="button" class="btn btn-outline btn-compact" data-del-preview="' + idx + '">刪除</button>'
+        ? '<button type="button" class="link-btn link-danger" data-del-preview="' + idx + '">刪除</button>'
         : '';
       const imgCount = (it.receipt_urls || []).length;
 
@@ -1272,16 +1304,16 @@
         '<div class="block-header">' +
         '<span class="badge badge-accent">第 ' + (idx + 1) + ' 筆</span>' +
         '<div class="action-row">' +
-        '<button type="button" class="btn btn-outline btn-compact" data-split-item="' + idx + '">拆成兩筆</button>' +
+        '<button type="button" class="link-btn" data-split-item="' + idx + '">拆成兩筆</button>' +
         mergeBtn +
         delBtn +
         '</div>' +
         '</div>' +
-        '<div class="field-group"><label class="field-label">品項名稱</label>' +
+        '<div class="field-group"><label class="field-label">品項*</label>' +
         '<input type="text" class="input-control" data-pv-field="item_name" data-pv-idx="' + idx + '" value="' + escapeHtml(it.item_name) + '" /></div>' +
-        '<div class="field-group"><label class="field-label">金額</label>' +
+        '<div class="field-group"><label class="field-label">金額*</label>' +
         '<input type="number" inputmode="numeric" class="input-control" data-pv-field="amount" data-pv-idx="' + idx + '" value="' + escapeHtml(it.amount) + '" /></div>' +
-        '<div class="field-group"><label class="field-label">消費日</label>' +
+        '<div class="field-group"><label class="field-label">消費日*</label>' +
         '<input type="date" class="input-control" data-pv-field="expense_date" data-pv-idx="' + idx + '" value="' + escapeHtml(it.expense_date) + '" /></div>' +
         '<div class="field-group"><label class="field-label">計費週期</label>' +
         '<input type="text" class="input-control" data-pv-field="billing_cycle" data-pv-idx="' + idx + '" value="' + escapeHtml(it.billing_cycle || '') + '" placeholder="例：2026/11" /></div>' +
@@ -1326,11 +1358,14 @@
       btn.onclick = function () {
         const idx = parseInt(this.getAttribute('data-split-item'), 10);
         const orig = store.previewData.items[idx];
-        const origAmt = Number(orig.amount) || 0;
-        const half = Math.floor(origAmt / 2);
         const copy = JSON.parse(JSON.stringify(orig));
-        orig.amount = half > 0 ? half : '';
-        copy.amount = origAmt > 0 ? (origAmt - half) : '';
+        const rawName = String(orig.item_name || '').trim();
+        const parts = rawName.split(/(?:\s*[、,，+]+\s*|[\s\u3000]+)/).filter(Boolean);
+        if (parts.length >= 2) {
+          orig.item_name = parts[0];
+          copy.item_name = parts.slice(1).join(' ');
+        }
+        copy.amount = '';
         store.previewData.items.splice(idx + 1, 0, copy);
         render();
       };
@@ -1418,9 +1453,7 @@
         prefetchAllFunds();
         pendingNotifyText = res.notify_text || '';
         successFlashMsg = '請款登記完成（共 ' + res.created.length + ' 筆）';
-        store.claimForm.text = '';
-        store.claimForm.images = [];
-        store.claimForm.arithmeticError = '';
+        resetClaimForm();
         store.flash = { type: 'success', message: successFlashMsg };
         advanceHomePet();
         store.view = 'home';
@@ -1584,7 +1617,7 @@
       '<p class="pending-line">尚待核銷' + (Number(s.pending_count) || 0) + '筆/' + formatMoney(s.pending_amount) + '</p>' +
       '<div class="filter-row">' + filterBtns + '</div>' +
       '<div class="tx-list">' +
-      (rowsHtml || renderAlertBox('info', '目前沒有收支紀錄')) +
+      (rowsHtml || renderEmptyState('目前沒有收支紀錄')) +
       '</div>';
 
     bindFabBack();
@@ -1665,6 +1698,8 @@
       '<h3 class="modal-title">調整明細</h3>' +
       '<p class="sub-text">' + escapeHtml(item.item_name) + '｜請款人：' + escapeHtml(item.requester) + '</p>' +
       '<div class="form-stack">' +
+      '<div class="field-group"><label class="field-label">品項*</label>' +
+      '<input type="text" class="input-control" id="mdl-exp-name" value="' + escapeHtml(item.item_name) + '" /></div>' +
       '<div class="field-group"><label class="field-label">類別</label>' +
       '<select class="select-control" id="mdl-exp-cat">' + catOpts + '</select></div>' +
       '<div class="field-group"><label class="field-label">實撥金額</label>' +
@@ -1687,6 +1722,13 @@
       dlg.querySelector('#mdl-exp-cancel').onclick = closeModal;
 
       dlg.querySelector('#mdl-exp-save').onclick = async function () {
+        const newItemName = String(dlg.querySelector('#mdl-exp-name').value || '').trim();
+        if (!newItemName) {
+          closeModal();
+          store.flash = { type: 'error', message: '品項名稱不可空白' };
+          render();
+          return;
+        }
         const rawAmt = String(dlg.querySelector('#mdl-exp-amt').value || '').trim();
         const numAmt = Number(rawAmt);
         if (rawAmt === '' || isNaN(numAmt) || numAmt < 0) {
@@ -1697,6 +1739,7 @@
         }
         const payload = {
           exp_id: item.exp_id,
+          new_item_name: newItemName,
           new_category: dlg.querySelector('#mdl-exp-cat').value,
           new_amount: Math.round(numAmt),
           new_billing_cycle: dlg.querySelector('#mdl-exp-cyc').value,
@@ -1933,7 +1976,7 @@
         return (
           '<div class="admin-group">' +
           '<label class="admin-group-header">' +
-          '<input type="checkbox" class="chk-small" data-grp-chk="' + escapeHtml(g.requester) + '" ' + (allGroupChecked ? 'checked' : '') + ' />' +
+          '<input type="checkbox" class="chk-group" data-grp-chk="' + escapeHtml(g.requester) + '" ' + (allGroupChecked ? 'checked' : '') + ' />' +
           '<span>' + escapeHtml(g.requester) + ' (' + g.items.length + '筆/' + formatMoney(g.total) + ')</span>' +
           '</label>' +
           itemsHtml +
@@ -1962,7 +2005,7 @@
         : '';
 
       bodyHtml =
-        (groups.length ? groupsHtml : renderAlertBox('info', '目前沒有待核銷明細')) +
+        (groups.length ? groupsHtml : renderEmptyState('目前沒有待核銷明細')) +
         payoutControlsHtml;
     }
 

@@ -200,7 +200,7 @@ window.LiffAuth = (function () {
         const timeoutPromise = new Promise(function (_, reject) {
           timerId = setTimeout(function () {
             if (controller) controller.abort();
-            const tErr = new Error(isParse ? 'AI 辨識逾時，請稍後重試或改用確認請款' : '連線逾時，請檢查網路後重試');
+            const tErr = new Error(isParse ? 'AI 辨識逾時，請稍後重試或改用明細核對' : '連線逾時，請檢查網路後重試');
             tErr.code = 'TIMEOUT';
             reject(tErr);
           }, timeoutMs);
@@ -208,7 +208,7 @@ window.LiffAuth = (function () {
         res = await Promise.race([fetchPromise, timeoutPromise]);
       } catch (fetchErr) {
         if (fetchErr && (fetchErr.name === 'AbortError' || fetchErr.code === 'TIMEOUT')) {
-          const tErr = new Error(isParse ? 'AI 辨識逾時，請稍後重試或改用確認請款' : '連線逾時，請檢查網路後重試');
+          const tErr = new Error(isParse ? 'AI 辨識逾時，請稍後重試或改用明細核對' : '連線逾時，請檢查網路後重試');
           tErr.code = 'TIMEOUT';
           throw tErr;
         }
@@ -272,11 +272,24 @@ window.LiffAuth = (function () {
   }
 
   /**
+   * 於日期分隔符與長串數字間插入零寬空白，避免 LINE 自動轉為日期／電話藍字超連結。
+   */
+  function preventLineAutoLink(text) {
+    return String(text || '')
+      .replace(/(\d)([/\-.])(?=\d)/g, '$1$2\u200B')
+      .replace(/\d{7,}/g, function (m) {
+        return m.slice(0, 4) + '\u200B' + m.slice(4);
+      });
+  }
+
+  /**
    * 僅透過 liff.sendMessages() 發送群組通知（僅限從群組聊天室 contextType === 'group' 開啟時發送）。
    */
   async function sendGroupMessage(text) {
-    const msg = String(text || '').trim();
-    if (!msg) return { sent: false, reason: 'empty' };
+    const raw = String(text || '').trim();
+    if (!raw) return { sent: false, reason: 'empty' };
+
+    const msg = preventLineAutoLink(raw);
 
     const check = canSendGroupMessage();
     if (!check.allowed) {
