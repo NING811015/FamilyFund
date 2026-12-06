@@ -82,8 +82,8 @@
     modalRoot.innerHTML = '';
   }
 
-  function openCustomModal(innerHtml, onMount) {
-    modalRoot.innerHTML = '<div class="modal-dialog">' + innerHtml + '</div>';
+  function openCustomModal(innerHtml, onMount, dialogClass) {
+    modalRoot.innerHTML = '<div class="modal-dialog' + (dialogClass ? ' ' + dialogClass : '') + '">' + innerHtml + '</div>';
     modalRoot.classList.remove('hidden');
     modalRoot.onclick = function (e) {
       if (e.target === modalRoot) {
@@ -1906,8 +1906,11 @@
     const otherFund = ad.fund_type === '公基金' ? '鳥公款' : '公基金';
 
     const html =
+      '<div class="modal-fixed-header">' +
       '<h3 class="modal-title">調整明細</h3>' +
-      '<p class="sub-text">' + escapeHtml(item.item_name) + '｜請款人：' + escapeHtml(item.requester) + '</p>' +
+      '<p class="sub-text">請款人：' + escapeHtml(item.requester) + '</p>' +
+      '</div>' +
+      '<div class="modal-scroll-body">' +
       '<div class="form-stack">' +
       '<div class="field-group"><label class="field-label">品項*</label>' +
       '<input type="text" class="input-control" id="mdl-exp-name" value="' + escapeHtml(item.item_name) + '" /></div>' +
@@ -1920,6 +1923,8 @@
       '<div class="field-group"><label class="field-label">備註</label>' +
       '<input type="text" class="input-control" id="mdl-exp-note" value="' + escapeHtml(item.note || '') + '" /></div>' +
       '</div>' +
+      '</div>' +
+      '<div class="modal-fixed-footer">' +
       '<div class="btn-grid-2">' +
       '<button type="button" class="btn btn-outline" id="mdl-exp-move">轉移至' + otherFund + '</button>' +
       '<button type="button" class="btn btn-danger" id="mdl-exp-void">作廢此筆</button>' +
@@ -1927,6 +1932,7 @@
       '<div class="btn-grid-2">' +
       '<button type="button" class="btn btn-outline" id="mdl-exp-cancel">取消</button>' +
       '<button type="button" class="btn btn-primary" id="mdl-exp-save">儲存調整</button>' +
+      '</div>' +
       '</div>';
 
     openCustomModal(html, function (dlg) {
@@ -2026,7 +2032,7 @@
           },
         });
       };
-    });
+    }, 'modal-dialog-edit-expense');
   }
 
   function mapRuleDisplayGroup(ruleCategory) {

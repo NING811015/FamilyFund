@@ -117,7 +117,7 @@ body {
   justify-content: center;
   align-items: center;
   padding: 16px;
-  z-index: 999;
+  z-index: 1100;
 }
 
 .loading-box {
@@ -1212,7 +1212,7 @@ body {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 900;
+  z-index: 1000;
   background: rgba(15, 23, 42, 0.55);
   display: flex;
   justify-content: center;
@@ -1238,6 +1238,45 @@ body {
   margin: 0;
   font-size: 1.2rem;
   font-weight: 900;
+}
+
+.modal-dialog.modal-dialog-edit-expense {
+  max-height: 85vh;
+  max-height: 85dvh;
+  overflow: visible;
+  padding: 16px;
+  gap: 10px;
+}
+
+.modal-dialog-edit-expense .modal-fixed-header {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.modal-dialog-edit-expense .modal-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.modal-dialog-edit-expense .form-stack {
+  gap: 10px;
+}
+
+.modal-dialog-edit-expense .field-group {
+  gap: 4px;
+}
+
+.modal-dialog-edit-expense .modal-fixed-footer {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
 }
 
 .receipt-link {
