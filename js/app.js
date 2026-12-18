@@ -222,6 +222,8 @@
     fundDetail: {
       fund_type: '公基金',
       filter: 'all', // all | expense | income
+      category: 'all',
+      query: '',
       data: null,
     },
     fundCache: {},
@@ -1648,7 +1650,7 @@
       return await store.prefetchPromises[fundType];
     }
     const reqVersion = store.fundCacheVersion[fundType] || 0;
-    const p = apiCall('getFundDetail', { fund_type: fundType }).then(function (res) {
+    const p = apiCall('getFundDetail', { fund_type: fundType, limit: 500 }).then(function (res) {
       if ((store.fundCacheVersion[fundType] || 0) === reqVersion) {
         store.fundCache[fundType] = res;
         delete store.prefetchPromises[fundType];
@@ -1698,6 +1700,8 @@
       store.fundDetail = {
         fund_type: fundType,
         filter: 'all',
+        category: 'all',
+        query: '',
         data: res,
       };
       store.view = 'fundDetail';
@@ -1749,46 +1753,225 @@
     };
   }
 
-  function renderFundDetail() {
-    const fd = store.fundDetail;
-    const d = fd.data;
-    const s = d.summary || {};
+  /**
+   * 將搜尋關鍵字安全高亮標記於純文字（先切分再跳脫 HTML，避免破壞實體編碼）。
+   */
+  function highlightMatchedText(text, tokens) {
+    const raw = String(text === null || text === undefined ? '' : text);
+    if (!tokens || !tokens.length || !raw) return escapeHtml(raw);
+    const escapedTokens = tokens
+      .filter(Boolean)
+      .slice()
+      .sort(function (a, b) { return b.length - a.length; })
+      .map(function (t) { return t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); });
+    if (!escapedTokens.length) return escapeHtml(raw);
 
+    const re = new RegExp('(' + escapedTokens.join('|') + ')', 'gi');
+    let out = '';
+    let lastIdx = 0;
+    let m;
+    while ((m = re.exec(raw)) !== null) {
+      if (m.index > lastIdx) {
+        out += escapeHtml(raw.slice(lastIdx, m.index));
+      }
+      out += '<mark class="tx-highlight">' + escapeHtml(m[0]) + '</mark>';
+      lastIdx = m.index + m[0].length;
+    }
+    if (lastIdx < raw.length) {
+      out += escapeHtml(raw.slice(lastIdx));
+    }
+    return out;
+  }
+
+  /**
+   * 依目前基金與類型頁籤產生類別篩選選單 HTML，並回傳有效選項值集合。
+   */
+  function buildDetailCategoryOptions(fd) {
+    const d = fd.data || {};
+    const baseExpCats = (d.categories && d.categories.length)
+      ? d.categories
+      : (store.categoriesByFund[fd.fund_type] || []);
+    const expCatSet = {};
+    const expCats = [];
+    baseExpCats.forEach(function (c) {
+      if (c && !expCatSet[c]) {
+        expCatSet[c] = true;
+        expCats.push(c);
+      }
+    });
+    (d.paid_expenses || []).forEach(function (e) {
+      if (e.category && !expCatSet[e.category]) {
+        expCatSet[e.category] = true;
+        expCats.push(e.category);
+      }
+    });
+
+    const incTypeSet = {};
+    const incTypes = [];
+    ['每月固定', '公款互轉', '其他'].forEach(function (t) {
+      incTypeSet[t] = true;
+      incTypes.push(t);
+    });
+    (d.incomes || []).forEach(function (inc) {
+      if (inc.income_type && !incTypeSet[inc.income_type]) {
+        incTypeSet[inc.income_type] = true;
+        incTypes.push(inc.income_type);
+      }
+    });
+
+    const validValues = { all: true };
+    let html = '<option value="all">全部類別</option>';
+
+    function appendOptions(prefix, list) {
+      return list.map(function (name) {
+        const val = prefix + name;
+        validValues[val] = true;
+        return '<option value="' + escapeHtml(val) + '">' + escapeHtml(name) + '</option>';
+      }).join('');
+    }
+
+    if (fd.filter === 'expense') {
+      html += appendOptions('exp:', expCats);
+    } else if (fd.filter === 'income') {
+      html += appendOptions('inc:', incTypes);
+    } else {
+      html += '<optgroup label="支出類別">' + appendOptions('exp:', expCats) + '</optgroup>';
+      html += '<optgroup label="收入類型">' + appendOptions('inc:', incTypes) + '</optgroup>';
+    }
+
+    return { html: html, validValues: validValues };
+  }
+
+  /**
+   * 依類型、類別與關鍵字篩選收支明細，並排序回傳。
+   */
+  function getFilteredFundTransactions(fd) {
+    const d = fd.data || {};
     const combined = [];
     if (fd.filter === 'all' || fd.filter === 'expense') {
       (d.paid_expenses || []).forEach(function (e) {
-        combined.push({ kind: 'expense', date: e.expense_date, data: e });
+        combined.push({ kind: 'expense', date: e.expense_date || '', data: e });
       });
     }
     if (fd.filter === 'all' || fd.filter === 'income') {
       (d.incomes || []).forEach(function (inc) {
-        combined.push({ kind: 'income', date: inc.income_date, data: inc });
+        combined.push({ kind: 'income', date: inc.income_date || '', data: inc });
       });
     }
     combined.sort(function (a, b) { return b.date.localeCompare(a.date); });
 
-    const filterBtns = [
-      { key: 'all', label: '全部' },
-      { key: 'expense', label: '支出' },
-      { key: 'income', label: '收入' },
-    ].map(function (t) {
-      return '<button type="button" class="filter-btn ' + (fd.filter === t.key ? 'active' : '') + '" data-tx-filter="' + t.key + '">' + t.label + '</button>';
-    }).join('');
+    const tokens = String(fd.query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const cat = fd.category || 'all';
+    const isSearching = cat !== 'all' || tokens.length > 0;
 
-    const rowsHtml = combined.slice(0, 120).map(function (row, idx) {
+    const items = combined.filter(function (row) {
+      if (cat !== 'all') {
+        if (cat.indexOf('exp:') === 0) {
+          if (row.kind !== 'expense' || row.data.category !== cat.slice(4)) return false;
+        } else if (cat.indexOf('inc:') === 0) {
+          if (row.kind !== 'income' || row.data.income_type !== cat.slice(4)) return false;
+        }
+      }
+
+      if (tokens.length > 0) {
+        let haystack = '';
+        if (row.kind === 'income') {
+          const inc = row.data;
+          haystack = [
+            inc.billing_month,
+            inc.income_type,
+            inc.payer,
+            inc.note,
+            inc.income_date,
+            inc.amount,
+            inc.inc_id,
+          ].join(' ').toLowerCase();
+        } else {
+          const e = row.data;
+          haystack = [
+            e.item_name,
+            e.category,
+            e.requester,
+            e.billing_cycle,
+            e.note,
+            e.expense_date,
+            e.paid_date,
+            e.amount,
+            e.original_amount !== null ? e.original_amount : '',
+            e.exp_id,
+            e.payout_id,
+          ].join(' ').toLowerCase();
+        }
+        for (let i = 0; i < tokens.length; i++) {
+          if (haystack.indexOf(tokens[i]) === -1) return false;
+        }
+      }
+      return true;
+    });
+
+    return { items: items, isSearching: isSearching, tokens: tokens };
+  }
+
+  /**
+   * 僅局部重繪明細列表與狀態列，避免輸入法組字或聚焦中斷。
+   */
+  function renderFundDetailList() {
+    const fd = store.fundDetail;
+    const listEl = document.getElementById('detail-tx-list');
+    const statusBarEl = document.getElementById('detail-status-bar');
+    const clearBtnEl = document.getElementById('detail-clear-query');
+    if (!listEl) return;
+
+    if (clearBtnEl) {
+      clearBtnEl.classList.toggle('hidden', !fd.query);
+    }
+
+    const result = getFilteredFundTransactions(fd);
+    const items = result.items;
+    const isSearching = result.isSearching;
+    const tokens = result.tokens;
+
+    if (statusBarEl) {
+      statusBarEl.classList.toggle('hidden', !isSearching);
+      if (isSearching) {
+        statusBarEl.innerHTML =
+          '<span>符合 ' + items.length + ' 筆</span>' +
+          '<button type="button" class="detail-reset-btn" id="btn-detail-reset">清除篩選</button>';
+        const resetBtn = document.getElementById('btn-detail-reset');
+        if (resetBtn) {
+          resetBtn.onclick = function () {
+            fd.category = 'all';
+            fd.query = '';
+            const catEl = document.getElementById('detail-cat-select');
+            const inputEl = document.getElementById('detail-search-input');
+            if (catEl) catEl.value = 'all';
+            if (inputEl) inputEl.value = '';
+            renderFundDetailList();
+          };
+        }
+      } else {
+        statusBarEl.innerHTML = '';
+      }
+    }
+
+    const visible = isSearching ? items : items.slice(0, 120);
+    const rowsHtml = visible.map(function (row, idx) {
       if (row.kind === 'income') {
         const inc = row.data;
         const sub = inc.income_date + '｜' + inc.income_type + '｜繳款人：' + inc.payer;
         return (
           '<div class="tx-row">' +
           '<div class="tx-top">' +
-          '<span class="tx-title">' + escapeHtml(inc.billing_month || '入帳') + ' 入帳</span>' +
-          '<span class="tx-amount income">+' + formatMoney(inc.amount) + '</span>' +
+          '<span class="tx-title">' + highlightMatchedText((inc.billing_month || '入帳') + ' 入帳', tokens) + '</span>' +
+          '<span class="tx-amount income">+' + highlightMatchedText(formatMoney(inc.amount), tokens) + '</span>' +
           '</div>' +
-          '<div class="tx-bottom"><div class="tx-sub">' + escapeHtml(sub) + (inc.note ? '｜' + escapeHtml(inc.note) : '') + '</div></div>' +
+          '<div class="tx-bottom"><div class="tx-sub">' +
+          highlightMatchedText(sub + (inc.note ? '｜' + inc.note : ''), tokens) +
+          '</div></div>' +
           '</div>'
         );
       }
+
       const e = row.data;
       const origPart = (e.original_amount !== null && e.original_amount !== e.amount)
         ? '（原 ' + formatMoney(e.original_amount) + '）'
@@ -1803,15 +1986,49 @@
       return (
         '<div class="tx-row">' +
         '<div class="tx-top">' +
-        '<span class="tx-title">' + escapeHtml(e.item_name) + escapeHtml(origPart) + '</span>' +
-        '<span class="tx-amount">-' + formatMoney(e.amount) + '</span>' +
+        '<span class="tx-title">' + highlightMatchedText(e.item_name + origPart, tokens) + '</span>' +
+        '<span class="tx-amount">-' + highlightMatchedText(formatMoney(e.amount), tokens) + '</span>' +
         '</div>' +
         '<div class="tx-bottom">' +
-        '<div class="tx-sub">' + escapeHtml(sub) + (extra ? '<br>' + escapeHtml(extra) : '') + '</div>' +
+        '<div class="tx-sub">' +
+        highlightMatchedText(sub, tokens) +
+        (extra ? '<br>' + highlightMatchedText(extra, tokens) : '') +
+        '</div>' +
         recIcon +
         '</div>' +
         '</div>'
       );
+    }).join('');
+
+    listEl.innerHTML = rowsHtml || renderEmptyState(isSearching ? '找不到符合條件的收支明細' : '目前沒有收支紀錄');
+
+    listEl.querySelectorAll('[data-open-rec-tx]').forEach(function (btn) {
+      btn.onclick = function () {
+        const idx = parseInt(this.getAttribute('data-open-rec-tx'), 10);
+        const item = visible[idx];
+        if (item && item.data && item.data.receipt_urls) {
+          openReceiptsModal(item.data.receipt_urls);
+        }
+      };
+    });
+  }
+
+  function renderFundDetail() {
+    const fd = store.fundDetail;
+    const d = fd.data;
+    const s = d.summary || {};
+
+    const catMeta = buildDetailCategoryOptions(fd);
+    if (!catMeta.validValues[fd.category]) {
+      fd.category = 'all';
+    }
+
+    const filterBtns = [
+      { key: 'all', label: '全部' },
+      { key: 'expense', label: '支出' },
+      { key: 'income', label: '收入' },
+    ].map(function (t) {
+      return '<button type="button" class="filter-btn ' + (fd.filter === t.key ? 'active' : '') + '" data-tx-filter="' + t.key + '">' + t.label + '</button>';
     }).join('');
 
     appRoot.innerHTML =
@@ -1825,11 +2042,50 @@
       '<button type="button" class="detail-back-btn" id="btn-fab-home" aria-label="返回">←</button>' +
       '</div>' +
       '<div class="filter-row">' + filterBtns + '</div>' +
+      '<div class="detail-search-row">' +
+      '<select id="detail-cat-select" class="detail-cat-select" aria-label="類別篩選">' + catMeta.html + '</select>' +
+      '<div class="detail-search-wrap">' +
+      '<span class="detail-search-icon" aria-hidden="true">🔍</span>' +
+      '<input id="detail-search-input" type="search" class="detail-search-input" placeholder="搜尋" autocomplete="off" />' +
+      '<button type="button" id="detail-clear-query" class="detail-clear-btn hidden" aria-label="清除搜尋">✕</button>' +
       '</div>' +
-      '<div class="tx-list">' +
-      (rowsHtml || renderEmptyState('目前沒有收支紀錄')) +
-      '</div>';
+      '</div>' +
+      '<div id="detail-status-bar" class="detail-status-bar hidden"></div>' +
+      '</div>' +
+      '<div class="tx-list" id="detail-tx-list"></div>';
 
+    const catSelectEl = document.getElementById('detail-cat-select');
+    const searchInputEl = document.getElementById('detail-search-input');
+    const clearBtnEl = document.getElementById('detail-clear-query');
+
+    if (catSelectEl) {
+      catSelectEl.value = fd.category;
+      catSelectEl.onchange = function () {
+        fd.category = this.value;
+        renderFundDetailList();
+      };
+    }
+
+    if (searchInputEl) {
+      searchInputEl.value = fd.query || '';
+      searchInputEl.oninput = function () {
+        fd.query = this.value;
+        renderFundDetailList();
+      };
+    }
+
+    if (clearBtnEl) {
+      clearBtnEl.onclick = function () {
+        fd.query = '';
+        if (searchInputEl) {
+          searchInputEl.value = '';
+          searchInputEl.focus();
+        }
+        renderFundDetailList();
+      };
+    }
+
+    renderFundDetailList();
     bindFabBack();
     bindDetailStickyScroll();
 
@@ -1837,16 +2093,6 @@
       btn.onclick = function () {
         store.fundDetail.filter = this.getAttribute('data-tx-filter');
         render();
-      };
-    });
-
-    appRoot.querySelectorAll('[data-open-rec-tx]').forEach(function (btn) {
-      btn.onclick = function () {
-        const idx = parseInt(this.getAttribute('data-open-rec-tx'), 10);
-        const item = combined[idx];
-        if (item && item.data && item.data.receipt_urls) {
-          openReceiptsModal(item.data.receipt_urls);
-        }
       };
     });
   }
