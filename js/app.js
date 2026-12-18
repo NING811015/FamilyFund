@@ -222,7 +222,7 @@
     fundDetail: {
       fund_type: '公基金',
       filter: 'all', // all | expense | income
-      category: 'all',
+      categories: [],
       query: '',
       data: null,
     },
@@ -1700,7 +1700,7 @@
       store.fundDetail = {
         fund_type: fundType,
         filter: 'all',
-        category: 'all',
+        categories: [],
         query: '',
         data: res,
       };
@@ -1809,7 +1809,7 @@
   }
 
   /**
-   * 開啟共用自製類別選擇彈窗（獨立高層覆層，避免覆寫底層表單彈窗）。
+   * 開啟共用自製類別選擇彈窗（獨立高層覆層，支援單選與複選模式）。
    */
   function openCategoryPicker(opts) {
     const prev = document.getElementById('cat-picker-backdrop');
@@ -1818,17 +1818,22 @@
     }
 
     const categories = opts.categories || [];
-    const selected = opts.selected || '';
-    const includeAll = Boolean(opts.includeAll);
-
-    const allBtnHtml = includeAll
-      ? '<button type="button" class="cat-pick-chip cat-pick-all ' + (selected === 'all' ? 'active' : '') + '" data-pick-cat="all">全部類別</button>'
-      : '';
+    const isMultiple = Boolean(opts.multiple);
+    const draftSelected = isMultiple
+      ? (Array.isArray(opts.selected) ? opts.selected.slice() : [])
+      : [];
+    const singleSelected = isMultiple ? '' : String(opts.selected || '');
 
     const chipsHtml = categories.map(function (c) {
-      const isActive = selected === c;
+      const isActive = isMultiple ? (draftSelected.indexOf(c) !== -1) : (singleSelected === c);
       return '<button type="button" class="cat-pick-chip ' + (isActive ? 'active' : '') + '" data-pick-cat="' + escapeHtml(c) + '">' + escapeHtml(c) + '</button>';
     }).join('');
+
+    const footHtml = isMultiple
+      ? '<div class="cat-picker-foot">' +
+        '<button type="button" class="cat-picker-confirm-btn" id="cat-picker-confirm">確認</button>' +
+        '</div>'
+      : '';
 
     const backdrop = document.createElement('div');
     backdrop.id = 'cat-picker-backdrop';
@@ -1840,9 +1845,9 @@
       '<button type="button" class="cat-picker-close" id="cat-picker-close" aria-label="關閉">✕</button>' +
       '</div>' +
       '<div class="cat-picker-body">' +
-      allBtnHtml +
       '<div class="cat-pick-grid">' + chipsHtml + '</div>' +
       '</div>' +
+      footHtml +
       '</div>';
 
     function closePicker() {
@@ -1861,12 +1866,33 @@
     backdrop.querySelectorAll('[data-pick-cat]').forEach(function (btn) {
       btn.onclick = function () {
         const val = this.getAttribute('data-pick-cat');
-        closePicker();
-        if (opts.onSelect) {
-          opts.onSelect(val);
+        if (!isMultiple) {
+          closePicker();
+          if (opts.onSelect) {
+            opts.onSelect(val);
+          }
+          return;
+        }
+        const idx = draftSelected.indexOf(val);
+        if (idx === -1) {
+          draftSelected.push(val);
+          this.classList.add('active');
+        } else {
+          draftSelected.splice(idx, 1);
+          this.classList.remove('active');
         }
       };
     });
+
+    const confirmBtn = backdrop.querySelector('#cat-picker-confirm');
+    if (confirmBtn) {
+      confirmBtn.onclick = function () {
+        closePicker();
+        if (opts.onSelect) {
+          opts.onSelect(draftSelected.slice());
+        }
+      };
+    }
 
     document.body.appendChild(backdrop);
   }
@@ -1890,12 +1916,14 @@
     combined.sort(function (a, b) { return b.date.localeCompare(a.date); });
 
     const tokens = String(fd.query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const cat = (fd.filter === 'income') ? 'all' : (fd.category || 'all');
-    const isSearching = cat !== 'all' || tokens.length > 0;
+    const selectedCats = (fd.filter === 'income')
+      ? []
+      : (Array.isArray(fd.categories) ? fd.categories : []);
+    const isSearching = selectedCats.length > 0 || tokens.length > 0;
 
     const items = combined.filter(function (row) {
-      if (cat !== 'all') {
-        if (row.kind !== 'expense' || row.data.category !== cat) return false;
+      if (selectedCats.length > 0) {
+        if (row.kind !== 'expense' || selectedCats.indexOf(row.data.category) === -1) return false;
       }
 
       if (tokens.length > 0) {
@@ -1937,16 +1965,21 @@
     return { items: items, isSearching: isSearching, tokens: tokens };
   }
 
+  function getDetailCategoryButtonLabel(categories) {
+    if (!categories || !categories.length) return '全部類別';
+    if (categories.length === 1) return categories[0];
+    return '已選 ' + categories.length + ' 類';
+  }
+
   function updateDetailCategoryButtonLabel() {
     const btnEl = document.getElementById('detail-cat-btn');
     if (!btnEl) return;
-    const cat = store.fundDetail.category || 'all';
-    const label = cat === 'all' ? '全部類別' : cat;
+    const cats = Array.isArray(store.fundDetail.categories) ? store.fundDetail.categories : [];
     const textEl = btnEl.querySelector('.cat-btn-text');
     if (textEl) {
-      textEl.textContent = label;
+      textEl.textContent = getDetailCategoryButtonLabel(cats);
     }
-    btnEl.classList.toggle('is-filtered', cat !== 'all');
+    btnEl.classList.toggle('is-filtered', cats.length > 0);
   }
 
   /**
@@ -1979,7 +2012,7 @@
         const resetBtn = document.getElementById('btn-detail-reset');
         if (resetBtn) {
           resetBtn.onclick = function () {
-            fd.category = 'all';
+            fd.categories = [];
             fd.query = '';
             const inputEl = document.getElementById('detail-search-input');
             if (inputEl) inputEl.value = '';
@@ -2056,11 +2089,15 @@
     const s = d.summary || {};
 
     const expCats = getFundExpenseCategories(fd);
-    if (fd.filter === 'income' || (fd.category !== 'all' && expCats.indexOf(fd.category) === -1)) {
-      fd.category = 'all';
+    if (fd.filter === 'income') {
+      fd.categories = [];
+    } else {
+      fd.categories = (Array.isArray(fd.categories) ? fd.categories : []).filter(function (c) {
+        return expCats.indexOf(c) !== -1;
+      });
     }
     const showCatBtn = fd.filter !== 'income';
-    const catLabel = fd.category === 'all' ? '全部類別' : fd.category;
+    const catLabel = getDetailCategoryButtonLabel(fd.categories);
 
     const filterBtns = [
       { key: 'all', label: '全部' },
@@ -2071,7 +2108,7 @@
     }).join('');
 
     const catBtnHtml = showCatBtn
-      ? '<button type="button" id="detail-cat-btn" class="detail-cat-btn' + (fd.category !== 'all' ? ' is-filtered' : '') + '" aria-label="類別篩選">' +
+      ? '<button type="button" id="detail-cat-btn" class="detail-cat-btn' + (fd.categories.length > 0 ? ' is-filtered' : '') + '" aria-label="類別篩選">' +
         '<span class="cat-btn-text">' + escapeHtml(catLabel) + '</span>' +
         '<span class="cat-btn-arrow" aria-hidden="true">▾</span>' +
         '</button>'
@@ -2112,10 +2149,10 @@
         openCategoryPicker({
           title: '選擇支出類別',
           categories: expCats,
-          selected: fd.category,
-          includeAll: true,
-          onSelect: function (val) {
-            fd.category = val;
+          selected: fd.categories,
+          multiple: true,
+          onSelect: function (vals) {
+            fd.categories = vals;
             renderFundDetailList();
           },
         });
@@ -2249,7 +2286,7 @@
             title: '選擇類別',
             categories: cats,
             selected: selectedCategory,
-            includeAll: false,
+            multiple: false,
             onSelect: function (val) {
               selectedCategory = val;
               const textEl = catBtn.querySelector('.cat-btn-text');

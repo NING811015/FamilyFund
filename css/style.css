@@ -783,15 +783,15 @@ body {
 .cat-picker-dialog {
   width: 100%;
   max-width: 460px;
-  max-height: 82vh;
-  max-height: 82dvh;
+  max-height: 86vh;
+  max-height: 86dvh;
   background: #ffffff;
   border-radius: var(--radius-card);
-  padding: 16px;
+  padding: 14px;
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .cat-picker-head {
@@ -803,13 +803,13 @@ body {
 }
 
 .cat-picker-close {
-  min-width: 40px;
-  min-height: 40px;
+  min-width: 36px;
+  min-height: 36px;
   border: none;
   border-radius: 10px;
   background: var(--tab-idle);
   color: var(--muted);
-  font-size: 1.1rem;
+  font-size: 1.05rem;
   font-weight: 800;
   font-family: inherit;
   cursor: pointer;
@@ -825,26 +825,27 @@ body {
   -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .cat-pick-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 6px;
 }
 
 .cat-pick-chip {
   width: 100%;
-  min-height: 46px;
-  padding: 8px 10px;
+  min-height: 38px;
+  padding: 6px 8px;
   border: 1.5px solid var(--line);
   border-radius: 10px;
   background: #ffffff;
   color: var(--text);
-  font-size: 1.02rem;
+  font-size: 0.96rem;
   font-weight: 700;
   font-family: inherit;
+  line-height: 1.25;
   cursor: pointer;
   text-align: center;
 }
@@ -856,8 +857,25 @@ body {
   font-weight: 800;
 }
 
-.cat-pick-all {
-  width: 100%;
+.cat-picker-foot {
+  display: flex;
+  justify-content: flex-end;
+  flex-shrink: 0;
+  padding-top: 4px;
+}
+
+.cat-picker-confirm-btn {
+  min-width: 112px;
+  min-height: 42px;
+  padding: 8px 20px;
+  border: none;
+  border-radius: var(--radius-btn);
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 1rem;
+  font-weight: 800;
+  font-family: inherit;
+  cursor: pointer;
 }
 
 .detail-status-bar {
