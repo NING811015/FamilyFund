@@ -1809,6 +1809,26 @@
   }
 
   /**
+   * 取得目前基金的收入類型清單（含明細中既有但未列於預設的類型）。
+   */
+  function getFundIncomeTypes(fd) {
+    const d = fd.data || {};
+    const seen = {};
+    const list = [];
+    ['每月固定', '公款互轉', '其他'].forEach(function (t) {
+      seen[t] = true;
+      list.push(t);
+    });
+    (d.incomes || []).forEach(function (inc) {
+      if (inc.income_type && !seen[inc.income_type]) {
+        seen[inc.income_type] = true;
+        list.push(inc.income_type);
+      }
+    });
+    return list;
+  }
+
+  /**
    * 開啟共用自製類別選擇彈窗（獨立高層覆層，支援單選與複選模式）。
    */
   function openCategoryPicker(opts) {
@@ -1916,14 +1936,16 @@
     combined.sort(function (a, b) { return b.date.localeCompare(a.date); });
 
     const tokens = String(fd.query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const selectedCats = (fd.filter === 'income')
-      ? []
-      : (Array.isArray(fd.categories) ? fd.categories : []);
+    const selectedCats = Array.isArray(fd.categories) ? fd.categories : [];
     const isSearching = selectedCats.length > 0 || tokens.length > 0;
 
     const items = combined.filter(function (row) {
       if (selectedCats.length > 0) {
-        if (row.kind !== 'expense' || selectedCats.indexOf(row.data.category) === -1) return false;
+        if (fd.filter === 'income') {
+          if (row.kind !== 'income' || selectedCats.indexOf(row.data.income_type) === -1) return false;
+        } else {
+          if (row.kind !== 'expense' || selectedCats.indexOf(row.data.category) === -1) return false;
+        }
       }
 
       if (tokens.length > 0) {
@@ -1965,10 +1987,34 @@
     return { items: items, isSearching: isSearching, tokens: tokens };
   }
 
-  function getDetailCategoryButtonLabel(categories) {
-    if (!categories || !categories.length) return '全部類別';
+  function getDetailCategoryButtonLabel(categories, filter) {
+    if (!categories || !categories.length) {
+      return filter === 'income' ? '全部類型' : '全部類別';
+    }
     if (categories.length === 1) return categories[0];
-    return '已選 ' + categories.length + ' 類';
+    return '已選 ' + categories.length + (filter === 'income' ? ' 項' : ' 類');
+  }
+
+  function formatMatchedAmountSummary(items) {
+    if (!items || !items.length) return '';
+    let incTotal = 0;
+    let expTotal = 0;
+    let hasInc = false;
+    let hasExp = false;
+    items.forEach(function (row) {
+      const amt = Number(row.data && row.data.amount) || 0;
+      if (row.kind === 'income') {
+        hasInc = true;
+        incTotal += amt;
+      } else {
+        hasExp = true;
+        expTotal += amt;
+      }
+    });
+    if (hasInc && hasExp) {
+      return ' (收' + formatMoney(incTotal) + '／支' + formatMoney(expTotal) + ')';
+    }
+    return ' (共' + formatMoney(hasInc ? incTotal : expTotal) + ')';
   }
 
   function updateDetailCategoryButtonLabel() {
@@ -1977,7 +2023,7 @@
     const cats = Array.isArray(store.fundDetail.categories) ? store.fundDetail.categories : [];
     const textEl = btnEl.querySelector('.cat-btn-text');
     if (textEl) {
-      textEl.textContent = getDetailCategoryButtonLabel(cats);
+      textEl.textContent = getDetailCategoryButtonLabel(cats, store.fundDetail.filter);
     }
     btnEl.classList.toggle('is-filtered', cats.length > 0);
   }
@@ -2007,7 +2053,7 @@
       statusBarEl.classList.toggle('hidden', !isSearching);
       if (isSearching) {
         statusBarEl.innerHTML =
-          '<span>符合 ' + items.length + ' 筆</span>' +
+          '<span>符合 ' + items.length + ' 筆' + escapeHtml(formatMatchedAmountSummary(items)) + '</span>' +
           '<button type="button" class="detail-reset-btn" id="btn-detail-reset">清除篩選</button>';
         const resetBtn = document.getElementById('btn-detail-reset');
         if (resetBtn) {
@@ -2088,16 +2134,12 @@
     const d = fd.data;
     const s = d.summary || {};
 
-    const expCats = getFundExpenseCategories(fd);
-    if (fd.filter === 'income') {
-      fd.categories = [];
-    } else {
-      fd.categories = (Array.isArray(fd.categories) ? fd.categories : []).filter(function (c) {
-        return expCats.indexOf(c) !== -1;
-      });
-    }
-    const showCatBtn = fd.filter !== 'income';
-    const catLabel = getDetailCategoryButtonLabel(fd.categories);
+    const isIncomeTab = fd.filter === 'income';
+    const pickerCats = isIncomeTab ? getFundIncomeTypes(fd) : getFundExpenseCategories(fd);
+    fd.categories = (Array.isArray(fd.categories) ? fd.categories : []).filter(function (c) {
+      return pickerCats.indexOf(c) !== -1;
+    });
+    const catLabel = getDetailCategoryButtonLabel(fd.categories, fd.filter);
 
     const filterBtns = [
       { key: 'all', label: '全部' },
@@ -2107,12 +2149,11 @@
       return '<button type="button" class="filter-btn ' + (fd.filter === t.key ? 'active' : '') + '" data-tx-filter="' + t.key + '">' + t.label + '</button>';
     }).join('');
 
-    const catBtnHtml = showCatBtn
-      ? '<button type="button" id="detail-cat-btn" class="detail-cat-btn' + (fd.categories.length > 0 ? ' is-filtered' : '') + '" aria-label="類別篩選">' +
-        '<span class="cat-btn-text">' + escapeHtml(catLabel) + '</span>' +
-        '<span class="cat-btn-arrow" aria-hidden="true">▾</span>' +
-        '</button>'
-      : '';
+    const catBtnHtml =
+      '<button type="button" id="detail-cat-btn" class="detail-cat-btn' + (fd.categories.length > 0 ? ' is-filtered' : '') + '" aria-label="' + (isIncomeTab ? '收入類型篩選' : '類別篩選') + '">' +
+      '<span class="cat-btn-text">' + escapeHtml(catLabel) + '</span>' +
+      '<span class="cat-btn-arrow" aria-hidden="true">▾</span>' +
+      '</button>';
 
     appRoot.innerHTML =
       renderFlash() +
@@ -2125,7 +2166,7 @@
       '<button type="button" class="detail-back-btn" id="btn-fab-home" aria-label="返回">←</button>' +
       '</div>' +
       '<div class="filter-row">' + filterBtns + '</div>' +
-      '<div class="detail-search-row' + (showCatBtn ? '' : ' no-cat') + '">' +
+      '<div class="detail-search-row">' +
       catBtnHtml +
       '<div class="detail-search-wrap">' +
       '<span class="detail-search-icon" aria-hidden="true">🔍</span>' +
@@ -2147,8 +2188,8 @@
           searchInputEl.blur();
         }
         openCategoryPicker({
-          title: '選擇支出類別',
-          categories: expCats,
+          title: isIncomeTab ? '選擇收入類型' : '選擇支出類別',
+          categories: pickerCats,
           selected: fd.categories,
           multiple: true,
           onSelect: function (vals) {
@@ -2184,7 +2225,12 @@
 
     appRoot.querySelectorAll('[data-tx-filter]').forEach(function (btn) {
       btn.onclick = function () {
-        store.fundDetail.filter = this.getAttribute('data-tx-filter');
+        const prevFilter = store.fundDetail.filter;
+        const nextFilter = this.getAttribute('data-tx-filter');
+        if ((prevFilter === 'income') !== (nextFilter === 'income')) {
+          store.fundDetail.categories = [];
+        }
+        store.fundDetail.filter = nextFilter;
         render();
       };
     });
