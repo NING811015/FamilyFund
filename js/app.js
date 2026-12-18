@@ -1784,62 +1784,91 @@
   }
 
   /**
-   * 依目前基金與類型頁籤產生類別篩選選單 HTML，並回傳有效選項值集合。
+   * 取得目前基金的支出類別清單（含明細中既有但未列於設定的類別）。
    */
-  function buildDetailCategoryOptions(fd) {
+  function getFundExpenseCategories(fd) {
     const d = fd.data || {};
     const baseExpCats = (d.categories && d.categories.length)
       ? d.categories
       : (store.categoriesByFund[fd.fund_type] || []);
-    const expCatSet = {};
-    const expCats = [];
+    const seen = {};
+    const list = [];
     baseExpCats.forEach(function (c) {
-      if (c && !expCatSet[c]) {
-        expCatSet[c] = true;
-        expCats.push(c);
+      if (c && !seen[c]) {
+        seen[c] = true;
+        list.push(c);
       }
     });
     (d.paid_expenses || []).forEach(function (e) {
-      if (e.category && !expCatSet[e.category]) {
-        expCatSet[e.category] = true;
-        expCats.push(e.category);
+      if (e.category && !seen[e.category]) {
+        seen[e.category] = true;
+        list.push(e.category);
       }
     });
+    return list;
+  }
 
-    const incTypeSet = {};
-    const incTypes = [];
-    ['每月固定', '公款互轉', '其他'].forEach(function (t) {
-      incTypeSet[t] = true;
-      incTypes.push(t);
-    });
-    (d.incomes || []).forEach(function (inc) {
-      if (inc.income_type && !incTypeSet[inc.income_type]) {
-        incTypeSet[inc.income_type] = true;
-        incTypes.push(inc.income_type);
+  /**
+   * 開啟共用自製類別選擇彈窗（獨立高層覆層，避免覆寫底層表單彈窗）。
+   */
+  function openCategoryPicker(opts) {
+    const prev = document.getElementById('cat-picker-backdrop');
+    if (prev && prev.parentNode) {
+      prev.parentNode.removeChild(prev);
+    }
+
+    const categories = opts.categories || [];
+    const selected = opts.selected || '';
+    const includeAll = Boolean(opts.includeAll);
+
+    const allBtnHtml = includeAll
+      ? '<button type="button" class="cat-pick-chip cat-pick-all ' + (selected === 'all' ? 'active' : '') + '" data-pick-cat="all">全部類別</button>'
+      : '';
+
+    const chipsHtml = categories.map(function (c) {
+      const isActive = selected === c;
+      return '<button type="button" class="cat-pick-chip ' + (isActive ? 'active' : '') + '" data-pick-cat="' + escapeHtml(c) + '">' + escapeHtml(c) + '</button>';
+    }).join('');
+
+    const backdrop = document.createElement('div');
+    backdrop.id = 'cat-picker-backdrop';
+    backdrop.className = 'cat-picker-backdrop';
+    backdrop.innerHTML =
+      '<div class="cat-picker-dialog" role="dialog" aria-modal="true">' +
+      '<div class="cat-picker-head">' +
+      '<h3 class="modal-title">' + escapeHtml(opts.title || '選擇類別') + '</h3>' +
+      '<button type="button" class="cat-picker-close" id="cat-picker-close" aria-label="關閉">✕</button>' +
+      '</div>' +
+      '<div class="cat-picker-body">' +
+      allBtnHtml +
+      '<div class="cat-pick-grid">' + chipsHtml + '</div>' +
+      '</div>' +
+      '</div>';
+
+    function closePicker() {
+      if (backdrop.parentNode) {
+        backdrop.parentNode.removeChild(backdrop);
       }
+    }
+
+    backdrop.onclick = function (e) {
+      if (e.target === backdrop) {
+        closePicker();
+      }
+    };
+    backdrop.querySelector('#cat-picker-close').onclick = closePicker;
+
+    backdrop.querySelectorAll('[data-pick-cat]').forEach(function (btn) {
+      btn.onclick = function () {
+        const val = this.getAttribute('data-pick-cat');
+        closePicker();
+        if (opts.onSelect) {
+          opts.onSelect(val);
+        }
+      };
     });
 
-    const validValues = { all: true };
-    let html = '<option value="all">全部類別</option>';
-
-    function appendOptions(prefix, list) {
-      return list.map(function (name) {
-        const val = prefix + name;
-        validValues[val] = true;
-        return '<option value="' + escapeHtml(val) + '">' + escapeHtml(name) + '</option>';
-      }).join('');
-    }
-
-    if (fd.filter === 'expense') {
-      html += appendOptions('exp:', expCats);
-    } else if (fd.filter === 'income') {
-      html += appendOptions('inc:', incTypes);
-    } else {
-      html += '<optgroup label="支出類別">' + appendOptions('exp:', expCats) + '</optgroup>';
-      html += '<optgroup label="收入類型">' + appendOptions('inc:', incTypes) + '</optgroup>';
-    }
-
-    return { html: html, validValues: validValues };
+    document.body.appendChild(backdrop);
   }
 
   /**
@@ -1861,16 +1890,12 @@
     combined.sort(function (a, b) { return b.date.localeCompare(a.date); });
 
     const tokens = String(fd.query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const cat = fd.category || 'all';
+    const cat = (fd.filter === 'income') ? 'all' : (fd.category || 'all');
     const isSearching = cat !== 'all' || tokens.length > 0;
 
     const items = combined.filter(function (row) {
       if (cat !== 'all') {
-        if (cat.indexOf('exp:') === 0) {
-          if (row.kind !== 'expense' || row.data.category !== cat.slice(4)) return false;
-        } else if (cat.indexOf('inc:') === 0) {
-          if (row.kind !== 'income' || row.data.income_type !== cat.slice(4)) return false;
-        }
+        if (row.kind !== 'expense' || row.data.category !== cat) return false;
       }
 
       if (tokens.length > 0) {
@@ -1912,6 +1937,18 @@
     return { items: items, isSearching: isSearching, tokens: tokens };
   }
 
+  function updateDetailCategoryButtonLabel() {
+    const btnEl = document.getElementById('detail-cat-btn');
+    if (!btnEl) return;
+    const cat = store.fundDetail.category || 'all';
+    const label = cat === 'all' ? '全部類別' : cat;
+    const textEl = btnEl.querySelector('.cat-btn-text');
+    if (textEl) {
+      textEl.textContent = label;
+    }
+    btnEl.classList.toggle('is-filtered', cat !== 'all');
+  }
+
   /**
    * 僅局部重繪明細列表與狀態列，避免輸入法組字或聚焦中斷。
    */
@@ -1921,6 +1958,8 @@
     const statusBarEl = document.getElementById('detail-status-bar');
     const clearBtnEl = document.getElementById('detail-clear-query');
     if (!listEl) return;
+
+    updateDetailCategoryButtonLabel();
 
     if (clearBtnEl) {
       clearBtnEl.classList.toggle('hidden', !fd.query);
@@ -1942,9 +1981,7 @@
           resetBtn.onclick = function () {
             fd.category = 'all';
             fd.query = '';
-            const catEl = document.getElementById('detail-cat-select');
             const inputEl = document.getElementById('detail-search-input');
-            if (catEl) catEl.value = 'all';
             if (inputEl) inputEl.value = '';
             renderFundDetailList();
           };
@@ -2018,10 +2055,12 @@
     const d = fd.data;
     const s = d.summary || {};
 
-    const catMeta = buildDetailCategoryOptions(fd);
-    if (!catMeta.validValues[fd.category]) {
+    const expCats = getFundExpenseCategories(fd);
+    if (fd.filter === 'income' || (fd.category !== 'all' && expCats.indexOf(fd.category) === -1)) {
       fd.category = 'all';
     }
+    const showCatBtn = fd.filter !== 'income';
+    const catLabel = fd.category === 'all' ? '全部類別' : fd.category;
 
     const filterBtns = [
       { key: 'all', label: '全部' },
@@ -2030,6 +2069,13 @@
     ].map(function (t) {
       return '<button type="button" class="filter-btn ' + (fd.filter === t.key ? 'active' : '') + '" data-tx-filter="' + t.key + '">' + t.label + '</button>';
     }).join('');
+
+    const catBtnHtml = showCatBtn
+      ? '<button type="button" id="detail-cat-btn" class="detail-cat-btn' + (fd.category !== 'all' ? ' is-filtered' : '') + '" aria-label="類別篩選">' +
+        '<span class="cat-btn-text">' + escapeHtml(catLabel) + '</span>' +
+        '<span class="cat-btn-arrow" aria-hidden="true">▾</span>' +
+        '</button>'
+      : '';
 
     appRoot.innerHTML =
       renderFlash() +
@@ -2042,8 +2088,8 @@
       '<button type="button" class="detail-back-btn" id="btn-fab-home" aria-label="返回">←</button>' +
       '</div>' +
       '<div class="filter-row">' + filterBtns + '</div>' +
-      '<div class="detail-search-row">' +
-      '<select id="detail-cat-select" class="detail-cat-select" aria-label="類別篩選">' + catMeta.html + '</select>' +
+      '<div class="detail-search-row' + (showCatBtn ? '' : ' no-cat') + '">' +
+      catBtnHtml +
       '<div class="detail-search-wrap">' +
       '<span class="detail-search-icon" aria-hidden="true">🔍</span>' +
       '<input id="detail-search-input" type="search" class="detail-search-input" placeholder="搜尋" autocomplete="off" />' +
@@ -2054,15 +2100,25 @@
       '</div>' +
       '<div class="tx-list" id="detail-tx-list"></div>';
 
-    const catSelectEl = document.getElementById('detail-cat-select');
+    const catBtnEl = document.getElementById('detail-cat-btn');
     const searchInputEl = document.getElementById('detail-search-input');
     const clearBtnEl = document.getElementById('detail-clear-query');
 
-    if (catSelectEl) {
-      catSelectEl.value = fd.category;
-      catSelectEl.onchange = function () {
-        fd.category = this.value;
-        renderFundDetailList();
+    if (catBtnEl) {
+      catBtnEl.onclick = function () {
+        if (searchInputEl && document.activeElement === searchInputEl) {
+          searchInputEl.blur();
+        }
+        openCategoryPicker({
+          title: '選擇支出類別',
+          categories: expCats,
+          selected: fd.category,
+          includeAll: true,
+          onSelect: function (val) {
+            fd.category = val;
+            renderFundDetailList();
+          },
+        });
       };
     }
 
@@ -2145,10 +2201,11 @@
 
   function openEditExpenseModal(item) {
     const ad = store.admin;
-    const cats = store.categoriesByFund[ad.fund_type] || [];
-    const catOpts = cats.map(function (c) {
-      return '<option value="' + escapeHtml(c) + '" ' + (c === item.category ? 'selected' : '') + '>' + escapeHtml(c) + '</option>';
-    }).join('');
+    const cats = (store.categoriesByFund[ad.fund_type] || []).slice();
+    if (item.category && cats.indexOf(item.category) === -1) {
+      cats.push(item.category);
+    }
+    let selectedCategory = item.category || cats[0] || '';
     const otherFund = ad.fund_type === '公基金' ? '鳥公款' : '公基金';
 
     const html =
@@ -2161,7 +2218,10 @@
       '<div class="field-group"><label class="field-label">品項*</label>' +
       '<input type="text" class="input-control" id="mdl-exp-name" value="' + escapeHtml(item.item_name) + '" /></div>' +
       '<div class="field-group"><label class="field-label">類別</label>' +
-      '<select class="select-control" id="mdl-exp-cat">' + catOpts + '</select></div>' +
+      '<button type="button" class="cat-picker-field-btn" id="mdl-exp-cat-btn">' +
+      '<span class="cat-btn-text">' + escapeHtml(selectedCategory) + '</span>' +
+      '<span class="cat-btn-arrow" aria-hidden="true">▾</span>' +
+      '</button></div>' +
       '<div class="field-group"><label class="field-label">實撥金額</label>' +
       '<input type="number" inputmode="numeric" class="input-control" id="mdl-exp-amt" value="' + escapeHtml(item.amount) + '" /></div>' +
       '<div class="field-group"><label class="field-label">計費週期</label>' +
@@ -2182,6 +2242,25 @@
       '</div>';
 
     openCustomModal(html, function (dlg) {
+      const catBtn = dlg.querySelector('#mdl-exp-cat-btn');
+      if (catBtn) {
+        catBtn.onclick = function () {
+          openCategoryPicker({
+            title: '選擇類別',
+            categories: cats,
+            selected: selectedCategory,
+            includeAll: false,
+            onSelect: function (val) {
+              selectedCategory = val;
+              const textEl = catBtn.querySelector('.cat-btn-text');
+              if (textEl) {
+                textEl.textContent = val;
+              }
+            },
+          });
+        };
+      }
+
       dlg.querySelector('#mdl-exp-cancel').onclick = closeModal;
 
       dlg.querySelector('#mdl-exp-save').onclick = async function () {
@@ -2203,7 +2282,7 @@
         const payload = {
           exp_id: item.exp_id,
           new_item_name: newItemName,
-          new_category: dlg.querySelector('#mdl-exp-cat').value,
+          new_category: selectedCategory,
           new_amount: Math.round(numAmt),
           new_billing_cycle: dlg.querySelector('#mdl-exp-cyc').value,
           new_note: dlg.querySelector('#mdl-exp-note').value,
