@@ -14,6 +14,8 @@ GEMINI.md
 migration_output/
 scripts/
 gas/
+上前端.bat
+上後端.bat
 
 # 作業系統暫存檔
 .DS_Store
