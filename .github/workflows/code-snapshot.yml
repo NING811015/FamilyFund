@@ -17,6 +17,7 @@ jobs:
       project_id: FamilyFund
       hub_repo: NING811015/snapshot-sync-hub
       hub_ref: main
+      extra_excludes: "docs/manual.html"
     secrets:
       SNAPSHOT_ENDPOINT: ${{ secrets.SNAPSHOT_ENDPOINT }}
       SNAPSHOT_TOKEN: ${{ secrets.SNAPSHOT_TOKEN }}
